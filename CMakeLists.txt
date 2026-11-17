@@ -35,9 +35,9 @@ enable_language(C ASM)
 add_executable(${CMAKE_PROJECT_NAME}
         Core/all/ssd1306.c
         Core/all/mpu6050.c
-        Core/all/ssd1306.h
-        Core/all/mpu6050.h
-        Core/all/font5x8.h
+        Core/all/bt_app.c
+        Core/all/bluetooth.c
+        Core/all/bt_proto.c
 )
 
 # Add STM32CubeMX generated sources
