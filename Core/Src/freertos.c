@@ -1,0 +1,327 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * File Name          : freertos.c
+  * Description        : Code for freertos applications
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+/* Includes ------------------------------------------------------------------*/
+#include "FreeRTOS.h"
+#include "task.h"
+#include "main.h"
+#include "cmsis_os.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+#include "bluetooth.h"
+#include "bt_app.h"
+#include "mpu6050.h"
+#include "ssd1306.h"
+#include "usart.h"
+/* USER CODE END Includes */
+
+/* Private typedef -----------------------------------------------------------*/
+/* USER CODE BEGIN PTD */
+
+/* USER CODE END PTD */
+
+/* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
+
+/* USER CODE END PD */
+
+/* Private macro -------------------------------------------------------------*/
+/* USER CODE BEGIN PM */
+
+/* USER CODE END PM */
+
+/* Private variables ---------------------------------------------------------*/
+/* USER CODE BEGIN Variables */
+
+/* USER CODE END Variables */
+/* Definitions for defaultTask */
+osThreadId_t defaultTaskHandle;
+const osThreadAttr_t defaultTask_attributes = {
+  .name = "defaultTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
+/* Definitions for taskSensor */
+osThreadId_t taskSensorHandle;
+const osThreadAttr_t taskSensor_attributes = {
+  .name = "taskSensor",
+  .stack_size = 192 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for taskBtRx */
+osThreadId_t taskBtRxHandle;
+const osThreadAttr_t taskBtRx_attributes = {
+  .name = "taskBtRx",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for taskBtTx */
+osThreadId_t taskBtTxHandle;
+const osThreadAttr_t taskBtTx_attributes = {
+  .name = "taskBtTx",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityBelowNormal,
+};
+/* Definitions for queueBtTxFrame */
+osMessageQueueId_t queueBtTxFrameHandle;
+const osMessageQueueAttr_t queueBtTxFrame_attributes = {
+  .name = "queueBtTxFrame"
+};
+/* Definitions for queueSensorData */
+osMessageQueueId_t queueSensorDataHandle;
+const osMessageQueueAttr_t queueSensorData_attributes = {
+  .name = "queueSensorData"
+};
+/* Definitions for swTimerBtUpload */
+osTimerId_t swTimerBtUploadHandle;
+const osTimerAttr_t swTimerBtUpload_attributes = {
+  .name = "swTimerBtUpload"
+};
+/* Definitions for semUartTxDone */
+osSemaphoreId_t semUartTxDoneHandle;
+const osSemaphoreAttr_t semUartTxDone_attributes = {
+  .name = "semUartTxDone"
+};
+/* Definitions for evtSystemFlags */
+osEventFlagsId_t evtSystemFlagsHandle;
+const osEventFlagsAttr_t evtSystemFlags_attributes = {
+  .name = "evtSystemFlags"
+};
+
+/* Private function prototypes -----------------------------------------------*/
+/* USER CODE BEGIN FunctionPrototypes */
+
+/* USER CODE END FunctionPrototypes */
+
+void StartDefaultTask(void *argument);
+void vtask_Sensor(void *argument);
+void vtask_BtRx(void *argument);
+void vtask_BtTx(void *argument);
+void TimerBtUpload_Callback(void *argument);
+
+void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
+
+/* Hook prototypes */
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
+void vApplicationMallocFailedHook(void);
+
+/* USER CODE BEGIN 4 */
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
+{
+   /* Run time stack overflow checking is performed if
+   configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
+   called if a stack overflow is detected. */
+}
+/* USER CODE END 4 */
+
+/* USER CODE BEGIN 5 */
+void vApplicationMallocFailedHook(void)
+{
+   /* vApplicationMallocFailedHook() will only be called if
+   configUSE_MALLOC_FAILED_HOOK is set to 1 in FreeRTOSConfig.h. It is a hook
+   function that will get called if a call to pvPortMalloc() fails.
+   pvPortMalloc() is called internally by the kernel whenever a task, queue,
+   timer or semaphore is created. It is also called by various parts of the
+   demo application. If heap_1.c or heap_2.c are used, then the size of the
+   heap available to pvPortMalloc() is defined by configTOTAL_HEAP_SIZE in
+   FreeRTOSConfig.h, and the xPortGetFreeHeapSize() API function can be used
+   to query the size of free heap space that remains (although it does not
+   provide information on how the remaining heap might be fragmented). */
+}
+/* USER CODE END 5 */
+
+/**
+  * @brief  FreeRTOS initialization
+  * @param  None
+  * @retval None
+  */
+void MX_FREERTOS_Init(void) {
+  /* USER CODE BEGIN Init */
+
+  /* USER CODE END Init */
+
+  /* USER CODE BEGIN RTOS_MUTEX */
+  /* add mutexes, ... */
+  /* USER CODE END RTOS_MUTEX */
+
+  /* Create the semaphores(s) */
+  /* creation of semUartTxDone */
+  semUartTxDoneHandle = osSemaphoreNew(1, 0, &semUartTxDone_attributes);
+
+  /* USER CODE BEGIN RTOS_SEMAPHORES */
+  /* add semaphores, ... */
+  /* USER CODE END RTOS_SEMAPHORES */
+
+  /* Create the timer(s) */
+  /* creation of swTimerBtUpload */
+  swTimerBtUploadHandle = osTimerNew(TimerBtUpload_Callback, osTimerPeriodic, NULL, &swTimerBtUpload_attributes);
+
+  /* USER CODE BEGIN RTOS_TIMERS */
+  /* start timers, add new ones, ... */
+  /* USER CODE END RTOS_TIMERS */
+
+  /* Create the queue(s) */
+  /* creation of queueBtTxFrame */
+  queueBtTxFrameHandle = osMessageQueueNew (8, 64, &queueBtTxFrame_attributes);
+
+  /* creation of queueSensorData */
+  queueSensorDataHandle = osMessageQueueNew (1, 40, &queueSensorData_attributes);
+
+  /* USER CODE BEGIN RTOS_QUEUES */
+  /* add queues, ... */
+  /* USER CODE END RTOS_QUEUES */
+
+  /* Create the thread(s) */
+  /* creation of defaultTask */
+  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+
+  /* creation of taskSensor */
+  taskSensorHandle = osThreadNew(vtask_Sensor, NULL, &taskSensor_attributes);
+
+  /* creation of taskBtRx */
+  taskBtRxHandle = osThreadNew(vtask_BtRx, NULL, &taskBtRx_attributes);
+
+  /* creation of taskBtTx */
+  taskBtTxHandle = osThreadNew(vtask_BtTx, NULL, &taskBtTx_attributes);
+
+  /* USER CODE BEGIN RTOS_THREADS */
+  /* add threads, ... */
+  /* USER CODE END RTOS_THREADS */
+
+  /* Create the event(s) */
+  /* creation of evtSystemFlags */
+  evtSystemFlagsHandle = osEventFlagsNew(&evtSystemFlags_attributes);
+
+  /* USER CODE BEGIN RTOS_EVENTS */
+  /* add events, ... */
+  /* USER CODE END RTOS_EVENTS */
+
+}
+
+/* USER CODE BEGIN Header_StartDefaultTask */
+/**
+  * @brief  Function implementing the defaultTask thread.
+  * @param  argument: Not used
+  * @retval None
+  */
+/* USER CODE END Header_StartDefaultTask */
+void StartDefaultTask(void *argument)
+{
+  /* USER CODE BEGIN StartDefaultTask */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END StartDefaultTask */
+}
+
+/* USER CODE BEGIN Header_vtask_Sensor */
+/**
+* @brief Function implementing the taskSensor thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vtask_Sensor */
+void vtask_Sensor(void *argument)
+{
+  /* USER CODE BEGIN vtask_Sensor */
+  /* Infinite loop */
+        /* 上次唤醒时刻 */
+        TickType_t xLastWakeTime = xTaskGetTickCount();
+        /* 本次读到的传感器原始数据 */
+        MPU6050_Data data;
+
+        for (;;)
+        {
+                // TODO
+                vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(20));
+        }
+  /* USER CODE END vtask_Sensor */
+}
+
+/* USER CODE BEGIN Header_vtask_BtRx */
+/**
+* @brief Function implementing the taskBtRx thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vtask_BtRx */
+void vtask_BtRx(void *argument)
+{
+  /* USER CODE BEGIN vtask_BtRx */
+  /* Infinite loop */
+        for (;;)
+        {
+                Bluetooth_ProcessReceived();
+        }
+  /* USER CODE END vtask_BtRx */
+}
+
+/* USER CODE BEGIN Header_vtask_BtTx */
+/**
+* @brief Function implementing the taskBtTx thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vtask_BtTx */
+void vtask_BtTx(void *argument)
+{
+  /* USER CODE BEGIN vtask_BtTx */
+  /* Infinite loop */
+        /* 事件标志返回值 */
+        uint32_t flags;
+        /* UART 泵循环计数 */
+        uint8_t n;
+          for(;;)
+          {
+                  flags = osEventFlagsWait(evtSystemFlagsHandle, EVT_UPLOAD_TICK,
+                           osFlagsWaitAny, pdMS_TO_TICKS(200));
+                  if ((flags & EVT_UPLOAD_TICK) != 0U)
+                  {
+                          osEventFlagsClear(evtSystemFlagsHandle, EVT_UPLOAD_TICK);
+
+                          BtApp_OnUploadTick();
+                  }
+
+                  for (n = 0U; n < 4U; n++)
+                  {
+                          if (bsp_uart_tx_pump(BSP_UART_TX_WAIT_MS) == 0U)
+                          {
+                                  break;
+                          }
+                  }
+          }
+  /* USER CODE END vtask_BtTx */
+}
+
+/* TimerBtUpload_Callback function */
+void TimerBtUpload_Callback(void *argument)
+{
+  /* USER CODE BEGIN TimerBtUpload_Callback */
+        osEventFlagsSet(evtSystemFlagsHandle, EVT_UPLOAD_TICK);
+  /* USER CODE END TimerBtUpload_Callback */
+}
+
+/* Private application code --------------------------------------------------*/
+/* USER CODE BEGIN Application */
+
+/* USER CODE END Application */
+

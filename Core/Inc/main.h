@@ -36,7 +36,7 @@ extern "C" {
 
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
-
+#define EVT_UPLOAD_TICK (1UL << 0)  /* 上传节拍 */
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
