@@ -9,7 +9,10 @@ static uint8_t s_last_sensor_valid = 0U; /* 1 = 至少收到过一帧，可以�
 static uint8_t s_upload_div  = 0U;          /* 上传节拍计数，0..BT_APP_UPLOAD_DIV */
 
 static volatile uint8_t s_text_mode  = BT_APP_MODE_FRAME; /* 发送格式：BT_APP_MODE_FRAME(默认)/TEXT */
-static uint8_t s_text_suppress  = 0U;                     /* 1 = 正处在一帧二进制里，CR/LF 前不当文本看 */
+static volatile uint8_t s_text_temp  = 1U;                /* 1 = 文本行里带温度 TEMP                 */
+static volatile uint8_t s_text_steps = 1U;                /* 1 = 文本行里带步数 STEPS                */
+static uint32_t s_text_last_ms       = 0U;                /* 上一次发文本行的时刻(ms)，周期 4.5s     */
+static uint8_t s_text_suppress  = 0U;                     /* 1 = 正处在一帧二进制里                  */
 static uint8_t s_text_len       = 0U;                     /* s_text_line 里已拼好的字节数            */
 static char s_text_line[BT_APP_TEXT_LINE_MAX];            /* 收命令时的"行拼装"缓冲                  */
 
@@ -25,22 +28,188 @@ static volatile uint8_t s_upload = 1U; /* 默认开 */
 
 static BtAppStats_t s_stats; /* 业务层统计（BT STAT 页 / DEBUG 页显示） */
 
-/**TODO 处理文本指令
+/**
+ * @brief  整行转大写，按第一个空格拆出"命令/参数"（命令大小写不敏感）
+ * @retval 参数起点（已跳过多余空格），没有参数返回 NULL
+ */
+static char* text_split_arg(char* line)
+{
+        char* p = line;
+
+        /* 把字母统一转成大写 */
+        while (*p != '\0')
+        {
+                if ((*p >= 'a') && (*p <= 'z'))
+                {
+                        *p = (char)(*p - 'a' + 'A');
+                }
+                p++;
+        }
+
+        /* 获得头地址 */
+        p = line;
+        while (*p != '\0')
+        {
+                if (*p == ' ') /* 从头遍历找到第一个空格 */
+                {
+                        *p = '\0'; /* 把空格改成结束符 */
+                        p++;
+                        while (*p == ' ')
+                        {
+                                p++; /* 跳过多个空格 */
+                        }
+                        return (*p != '\0') ? p : NULL; /* 返回参数首地址，如果是\0说明没有参数，返回NULL */
+                }
+                p++;
+        }
+
+        return NULL;
+}
+
+/**
+ * @brief  回一行文本，成功/失败都回
+ */
+static void text_reply(const char* s)
+{
+        char line[BT_APP_TEXT_LINE_MAX];
+        uint8_t n = (uint8_t)strlen(s);
+
+        if (n > (BT_APP_TEXT_LINE_MAX - 3U))
+        {
+                n = (uint8_t)(BT_APP_TEXT_LINE_MAX - 3U);
+        }
+
+        memcpy(line, s, n);
+        line[n]      = '\r';
+        line[n + 1U] = '\n';
+        line[n + 2U] = '\0';
+
+        bsp_uart_tx_submit((const uint8_t*)line, (uint16_t)(n + 2U));
+}
+
+/**
  * @brief  处理一行文本命令
- * @note   命令表：
- *           STOP                停止发送（等价 SEND OFF）
- *           SEND   ON|OFF|NOW   总上传开关/立刻补发一行
- *           TEMP   ON|OFF       文本行里要不要带温度
- *           STEPS  ON|OFF|CLR   文本行里要不要带步数 / 把步数清零
- *           CLEAR  STEPS        同上
- *           MODE   HEX|TEXT     16 进制帧|人可读文本
- *           STATUS              回一行当前状态
- *           HELP                回命令表
- *         都不是就回 "ERR UNKNOWN"，只影响文本通道计数，帧协议不受影响。
  */
 static void text_dispatch(char* line)
 {
+        char* arg = text_split_arg(line);
 
+        s_stats.text_cmds++;
+
+        if (strcmp(line, "STOP") == 0)
+        {
+                BtApp_SetUpload(0U);
+                text_reply("OK STOP");
+        }
+        else if (strcmp(line, "SEND") == 0)
+        {
+                if ((arg != NULL) && (strcmp(arg, "ON") == 0))
+                {
+                        BtApp_SetUpload(1U);
+                        text_reply("OK SEND ON");
+                }
+                else if ((arg != NULL) && (strcmp(arg, "OFF") == 0))
+                {
+                        BtApp_SetUpload(0U);
+                        text_reply("OK SEND OFF");
+                }
+                else if ((arg != NULL) && (strcmp(arg, "NOW") == 0))
+                {
+                        BtApp_SetUpload(1U);
+                        BtApp_SendTextNow();
+                        text_reply("OK SEND NOW");
+                }
+                else
+                {
+                        text_reply("ERR ARG");
+                }
+        }
+        else if (strcmp(line, "TEMP") == 0)
+        {
+                if ((arg != NULL) && (strcmp(arg, "ON") == 0))
+                {
+                        s_text_temp = 1U;
+                        text_reply("OK TEMP ON");
+                }
+                else if ((arg != NULL) && (strcmp(arg, "OFF") == 0))
+                {
+                        s_text_temp = 0U;
+                        text_reply("OK TEMP OFF");
+                }
+                else
+                {
+                        text_reply("ERR ARG");
+                }
+        }
+
+        else if (strcmp(line, "STEPS") == 0)
+        {
+                if ((arg != NULL) && (strcmp(arg, "ON") == 0))
+                {
+                        s_text_steps = 1U;
+                        text_reply("OK STEPS ON");
+                }
+                else if ((arg != NULL) && (strcmp(arg, "OFF") == 0))
+                {
+                        s_text_steps = 0U;
+                        text_reply("OK STEPS OFF");
+                }
+                else if ((arg != NULL) &&
+                         ((strcmp(arg, "CLR") == 0) || (strcmp(arg, "CLEAR") == 0)))
+                {
+                        app_steps_set(0U);
+                        text_reply("OK STEPS 0");
+                }
+                else
+                {
+                        text_reply("ERR ARG");
+                }
+        }
+        else if ((strcmp(line, "CLEAR") == 0) && (arg != NULL) &&
+                 (strcmp(arg, "STEPS") == 0))
+        {
+                app_steps_set(0U);
+                text_reply("OK STEPS 0");
+        }
+        else if (strcmp(line, "MODE") == 0)
+        {
+                if ((arg != NULL) && (strcmp(arg, "HEX") == 0))
+                {
+                        BtApp_SetTextMode(BT_APP_MODE_FRAME);
+                        text_reply("OK MODE HEX");
+                }
+                else if ((arg != NULL) && (strcmp(arg, "TEXT") == 0))
+                {
+                        BtApp_SetTextMode(BT_APP_MODE_TEXT);
+                        text_reply("OK MODE TEXT");
+                }
+                else
+                {
+                        text_reply("ERR ARG");
+                }
+        }
+        else if (strcmp(line, "STATUS") == 0)
+        {
+                char buf[BT_APP_TEXT_LINE_MAX];
+
+                snprintf(buf, sizeof(buf), "MODE %s SEND %s TEMP %s STEPS %s",
+                         (s_text_mode == BT_APP_MODE_TEXT) ? "TEXT" : "HEX",
+                         (s_upload != 0U) ? "ON" : "OFF",
+                         (s_text_temp != 0U) ? "ON" : "OFF",
+                         (s_text_steps != 0U) ? "ON" : "OFF");
+                text_reply(buf);
+        }
+        else if (strcmp(line, "HELP") == 0)
+        {
+                text_reply("STOP SEND TEMP STEPS CLEAR MODE STATUS HELP");
+                text_reply("SEND ON|OFF|NOW TEMP ON|OFF STEPS ON|OFF|CLR");
+                text_reply("MODE HEX|TEXT  CLEAR STEPS");
+        }
+        else
+        {
+                s_stats.text_bad++;
+                text_reply("ERR UNKNOWN");
+        }
 }
 
 /**
@@ -67,7 +236,27 @@ static void pack_sensor(const MPU6050_Data* d, uint8_t* p)
  */
 static void text_periodic(void)
 {
-        // TODO
+        uint32_t now = HAL_GetTick();
+
+        if (s_upload == 0U)
+        {
+                s_text_last_ms = now; /* 停了就不计时：重开后整周期再发 */
+                return;
+        }
+
+        if ((uint32_t)(now - s_text_last_ms) < BT_APP_TEXT_PERIOD_MS)
+        {
+                return;
+        }
+
+        s_text_last_ms = now;
+        BtApp_SendTextNow();
+}
+
+// TODO 用来上传步数和温度
+static uint8_t text_make_line(char* dst, size_t cap)
+{
+        return 1U;
 }
 
 /* 业务层初始化 */
@@ -82,13 +271,12 @@ void BtApp_Init(void)
         memset(&s_stats, 0, sizeof(s_stats));
 }
 
-// TODO 根据命令执行对应行为
+// TODO 命令解析
 void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
 {
 
 }
 
-/* TODO 处理从主机收到的可读文本命令*/
 void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
 {
         uint16_t i;
@@ -109,7 +297,7 @@ void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
         {
                 uint8_t b = buf[i];
 
-                if (b == 0xAAU) /* 二进制帧头，CR/LF 前都不当文本 */
+                if (b == 0xAAU) /* 二进制帧头，CR/LF 前不当文本 */
                 {
                         s_text_suppress = 1U;
                         s_text_len      = 0U;
@@ -137,7 +325,7 @@ void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
                         continue;
                 }
 
-                if ((b >= 0x20U) && (b <= 0x7EU)) /* 可见 ASCII，放进这一行 */
+                if ((b >= 0x20U) && (b <= 0x7EU)) /* 可见 ASCII */
                 {
                         if (s_text_len < (uint8_t)(BT_APP_TEXT_LINE_MAX - 1U))
                         {
@@ -250,10 +438,24 @@ uint8_t BtApp_GetAlarm(uint8_t* hour, uint8_t* min)
         return 0;
 }
 
-/* TODO 设置上传开关（非 0 = 打开） */
 void BtApp_SetUpload(uint8_t enable)
 {
+        uint8_t v = (enable != 0U) ? 1U : 0U;
 
+        taskENTER_CRITICAL();
+        s_upload = v;
+        taskEXIT_CRITICAL();
+
+        if (v != 0U)
+        {
+                s_stats.upload_on++;
+        }
+        else
+        {
+                s_stats.upload_off++;
+        }
+
+        // TODO 通知OLED显示开启UI
 }
 
 /* 取上传开关状态：1 = 上传中，0 = 已关闭 */
@@ -283,7 +485,6 @@ uint8_t BtApp_LinkOk(uint32_t now_ms)
 void BtApp_OnUploadTick(void)
 {
         uint8_t payload[20];
-        uint32_t steps;
 
         /* 传感器帧：只有上传开关打开时才发 */
         if (s_upload != 0U)
@@ -323,5 +524,47 @@ void BtApp_OnUploadTick(void)
         if (s_text_mode == BT_APP_MODE_TEXT)
         {
                 text_periodic();
+        }
+}
+
+/* 立刻发一行文本，上传已关闭时不发 */
+void BtApp_SendTextNow(void)
+{
+        char line[BT_APP_TEXT_LINE_MAX];
+        uint8_t n;
+
+        if (s_upload == 0U)
+        {
+                return; /* 总开关关着：和帧模式行为一致 */
+        }
+
+        // TODO 刚复位可以做一个消息提示
+
+        n = text_make_line(line, sizeof(line));
+        if (n == 0U)
+        {
+                return;
+        }
+
+        if (bsp_uart_tx_submit((const uint8_t*)line, (uint16_t)n) != 0U)
+        {
+                s_stats.text_sent++;
+        }
+}
+
+/* 设置发送格式：只有 BT_APP_MODE_TEXT 按文本处理，其余值都当帧模式，切到文本模式先补发一行 */
+void BtApp_SetTextMode(uint8_t mode)
+{
+        uint8_t m = (mode == BT_APP_MODE_TEXT) ? BT_APP_MODE_TEXT : BT_APP_MODE_FRAME;
+
+        taskENTER_CRITICAL();
+        s_text_mode = m;
+        taskEXIT_CRITICAL();
+
+        s_text_last_ms = HAL_GetTick();
+
+        if (m == BT_APP_MODE_TEXT)
+        {
+                BtApp_SendTextNow(); /* 先补一行，用于确认切换生效 */
         }
 }

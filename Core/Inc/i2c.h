@@ -29,7 +29,9 @@ extern "C" {
 #include "main.h"
 
 /* USER CODE BEGIN Includes */
-
+#include "FreeRTOS.h"
+#include "cmsis_os.h"
+#include "task.h"
 /* USER CODE END Includes */
 
 extern I2C_HandleTypeDef hi2c1;
@@ -50,6 +52,7 @@ typedef struct
         uint32_t recover;       /* 累计总线恢复次数(通过9个SCL时钟+STOP恢复) */
         uint32_t busy;          /* 上一次操作因为总线忙/被占用而被拒绝的次数 */
         uint32_t ok;            /* 累计成功次数 */
+        uint32_t lock_to; /* 获取 mutexI2CHandle 超时的次数                    */
 }BspI2cStats_t;
 
 void bsp_i2c_init(void);
@@ -65,6 +68,10 @@ HAL_StatusTypeDef bsp_i2c_write(uint8_t addr7, const uint8_t* data, uint16_t len
 uint8_t bsp_i2c_is_device_ready(uint8_t addr7, uint32_t trials, uint32_t timeout_ms);
 
 uint32_t bsp_i2c_last_error(void);
+
+uint8_t bsp_i2c_lock(uint32_t timeout_ms);
+
+void bsp_i2c_unlock(void);
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

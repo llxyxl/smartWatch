@@ -94,6 +94,11 @@ osTimerId_t swTimerBtUploadHandle;
 const osTimerAttr_t swTimerBtUpload_attributes = {
   .name = "swTimerBtUpload"
 };
+/* Definitions for mutexI2C */
+osMutexId_t mutexI2CHandle;
+const osMutexAttr_t mutexI2C_attributes = {
+  .name = "mutexI2C"
+};
 /* Definitions for semUartTxDone */
 osSemaphoreId_t semUartTxDoneHandle;
 const osSemaphoreAttr_t semUartTxDone_attributes = {
@@ -156,6 +161,9 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN Init */
 
   /* USER CODE END Init */
+  /* Create the mutex(es) */
+  /* creation of mutexI2C */
+  mutexI2CHandle = osMutexNew(&mutexI2C_attributes);
 
   /* USER CODE BEGIN RTOS_MUTEX */
   /* add mutexes, ... */
@@ -205,7 +213,6 @@ void MX_FREERTOS_Init(void) {
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 
-  /* Create the event(s) */
   /* creation of evtSystemFlags */
   evtSystemFlagsHandle = osEventFlagsNew(&evtSystemFlags_attributes);
 
@@ -243,7 +250,6 @@ void StartDefaultTask(void *argument)
 void vtask_Sensor(void *argument)
 {
   /* USER CODE BEGIN vtask_Sensor */
-  /* Infinite loop */
         /* 上次唤醒时刻 */
         TickType_t xLastWakeTime = xTaskGetTickCount();
         /* 本次读到的传感器原始数据 */
@@ -251,7 +257,15 @@ void vtask_Sensor(void *argument)
 
         for (;;)
         {
-                // TODO
+                if (bsp_i2c_lock(50U) != 0U)
+                {
+                        MPU6050_ReadAll(&data);
+                        bsp_i2c_unlock();
+
+                        // TODO 计步更新
+                        xQueueOverwrite(queueSensorDataHandle, &data);
+                }
+
                 vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(20));
         }
   /* USER CODE END vtask_Sensor */
@@ -323,5 +337,13 @@ void TimerBtUpload_Callback(void *argument)
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
+/**TODO 步数设置
+ * @brief  直接设置步数
+ * @param  steps 新的步数
+ */
+void app_steps_set(uint32_t steps)
+{
+
+}
 /* USER CODE END Application */
 

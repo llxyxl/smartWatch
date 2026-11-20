@@ -22,9 +22,11 @@
 
 /* USER CODE BEGIN 0 */
 
+extern osMutexId_t mutexI2CHandle; /* 总线互斥量：SSD1306 与 MPU6050 共用这一根 I2C1  */
+
 static BspI2cStats_t s_stats;                   /* 统计快照 */
 static uint32_t s_last_err = 0U;                /* 最近一次HAL错误码 */
-
+static TaskHandle_t s_owner = (TaskHandle_t)1; /* 当前持锁任务；初值 1 表示"无人持有"，0 是合法句柄 */
 /* USER CODE END 0 */
 
 I2C_HandleTypeDef hi2c1;
@@ -147,6 +149,15 @@ static void i2c_bus_clear(void)
         HAL_Delay(1U);
 }
 
+static uint8_t i2c_may_recover(void)
+{
+        if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED)
+        {
+                return 1U;
+        }
+        return (s_owner == xTaskGetCurrentTaskHandle()) ? 1U : 0U;
+}
+
 static void i2c_after_error(void)
 {
         uint32_t err = HAL_I2C_GetError(&hi2c1);
@@ -166,8 +177,7 @@ static void i2c_after_error(void)
         {
                 need_recover=1U;
         }
-        // TODO 后续加入freertos后，还需加一个调度器是否启动的判断条件
-        if (need_recover!=0U)
+        if ((need_recover != 0U) && (i2c_may_recover() != 0U))
         {
                 bsp_i2c_recover();
         }
@@ -187,6 +197,36 @@ static HAL_StatusTypeDef i2c_finish(HAL_StatusTypeDef st)
         }
         i2c_after_error();
         return st;
+}
+
+uint8_t bsp_i2c_lock(uint32_t timeout_ms)
+{
+        TaskHandle_t me = xTaskGetCurrentTaskHandle();
+
+        if (s_owner == me)
+        {
+                return 1U;
+        }
+
+        if (osMutexAcquire(mutexI2CHandle, timeout_ms) != osOK)
+        {
+                s_stats.lock_to++;
+                return 0U;
+        }
+
+        s_owner = me;
+        return 1U;
+}
+
+void bsp_i2c_unlock(void)
+{
+        TaskHandle_t me = xTaskGetCurrentTaskHandle();
+
+        if (s_owner == me)
+        {
+                s_owner = (TaskHandle_t)1;
+                osMutexRelease(mutexI2CHandle);
+        }
 }
 
 void bsp_i2c_recover(void)

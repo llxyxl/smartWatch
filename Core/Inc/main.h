@@ -37,6 +37,11 @@ extern "C" {
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
 #define EVT_UPLOAD_TICK (1UL << 0)  /* 上传节拍 */
+
+/**
+ * @brief  直接设定累计步数
+ */
+void app_steps_set(uint32_t steps);
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/

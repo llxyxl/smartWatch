@@ -2,6 +2,7 @@
 #include"bt_proto.h"
 #include "usart.h"
 
+#define BT_APP_TEXT_PERIOD_MS 4500U /* 文本发送周期：4.5 s                */
 #define BT_APP_TEXT_LINE_MAX 48U    /* 单行文本缓冲（含结尾 '\0'）       */
 
 /* 超过这个时间没有收到任何帧，认为链路断开 */
@@ -21,8 +22,14 @@
  */
 typedef struct
 {
+        uint32_t upload_on;    /* 上传开关被改成"开"的次数            */
+        uint32_t upload_off;   /* 上传开关被改成"关"的次数            */
+
         uint32_t sensor_sent;  /* 已上传的传感器帧数                  */
         uint32_t step_sent;    /* 已上报的步数帧数                    */
+        uint32_t text_sent; /* 已发出的人可读文本行数                  */
+        uint32_t text_cmds; /* 收到的文本命令行数（含未知命令）        */
+        uint32_t text_bad;  /* 不认识的文本命令行数                    */
 } BtAppStats_t;
 
 /* 业务层初始化*/
@@ -55,3 +62,7 @@ uint8_t BtApp_LinkOk(uint32_t now_ms);
 void BtApp_SetSteps(uint32_t steps);
 
 void BtApp_OnUploadTick(void);
+
+void BtApp_SendTextNow(void);
+
+void BtApp_SetTextMode(uint8_t mode);
