@@ -38,6 +38,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/all/bt_app.c
         Core/all/bluetooth.c
         Core/all/bt_proto.c
+        Core/all/font5x8.c
 )
 
 # Add STM32CubeMX generated sources
