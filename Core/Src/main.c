@@ -29,6 +29,8 @@
 /* USER CODE BEGIN Includes */
 #include "ssd1306.h"
 #include "mpu6050.h"
+#include "encoder.h"
+#include "ui_display.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -101,6 +103,8 @@ int main(void)
         bsp_i2c_init();
         ssd1306_Init();
         MPU6050_Init();
+        app_input_init();
+        
         MPU6050_CalibrateGyro();
 
   /* USER CODE END 2 */
