@@ -33,12 +33,14 @@ enable_language(C ASM)
 
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME}
-        Core/all/ssd1306.c
-        Core/all/mpu6050.c
-        Core/all/bt_app.c
-        Core/all/bluetooth.c
-        Core/all/bt_proto.c
-        Core/all/font5x8.c
+        Core/others/ssd1306.c
+        Core/others/mpu6050.c
+        Core/others/bt_app.c
+        Core/others/bluetooth.c
+        Core/others/bt_proto.c
+        Core/others/font5x8.c
+        Core/others/ui_display.c
+        Core/others/encoder.c
 )
 
 # Add STM32CubeMX generated sources
@@ -56,13 +58,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-        "${CMAKE_SOURCE_DIR}/Core/all"
+        "${CMAKE_SOURCE_DIR}/Core/others"
     # Add user defined include paths
 )
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-        Core/all/ssd1306.h
+        Core/others/ssd1306.h
     # Add user defined symbols
 )
 
