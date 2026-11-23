@@ -30,6 +30,8 @@
 #include "mpu6050.h"
 #include "ssd1306.h"
 #include "usart.h"
+#include "ui_display.h"
+#include "encoder.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -79,11 +81,11 @@ const osThreadAttr_t taskBtTx_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityBelowNormal,
 };
-/* Definitions for taskDisplay */
-osThreadId_t taskDisplayHandle;
-const osThreadAttr_t taskDisplay_attributes = {
-  .name = "taskDisplay",
-  .stack_size = 256 * 4,
+/* Definitions for taskMenu */
+osThreadId_t taskMenuHandle;
+const osThreadAttr_t taskMenu_attributes = {
+  .name = "taskMenu",
+  .stack_size = 160 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for queueBtTxFrame */
@@ -95,6 +97,11 @@ const osMessageQueueAttr_t queueBtTxFrame_attributes = {
 osMessageQueueId_t queueSensorDataHandle;
 const osMessageQueueAttr_t queueSensorData_attributes = {
   .name = "queueSensorData"
+};
+/* Definitions for queueMenuMsg */
+osMessageQueueId_t queueMenuMsgHandle;
+const osMessageQueueAttr_t queueMenuMsg_attributes = {
+  .name = "queueMenuMsg"
 };
 /* Definitions for swTimerBtUpload */
 osTimerId_t swTimerBtUploadHandle;
@@ -126,7 +133,7 @@ void StartDefaultTask(void *argument);
 void vtask_Sensor(void *argument);
 void vtask_BtRx(void *argument);
 void vtask_BtTx(void *argument);
-void vtask_Display(void *argument);
+void vtask_Menu(void *argument);
 void TimerBtUpload_Callback(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -200,6 +207,9 @@ void MX_FREERTOS_Init(void) {
   /* creation of queueSensorData */
   queueSensorDataHandle = osMessageQueueNew (1, 40, &queueSensorData_attributes);
 
+  /* creation of queueMenuMsg */
+  queueMenuMsgHandle = osMessageQueueNew (16, 4, &queueMenuMsg_attributes);
+
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
@@ -217,8 +227,8 @@ void MX_FREERTOS_Init(void) {
   /* creation of taskBtTx */
   taskBtTxHandle = osThreadNew(vtask_BtTx, NULL, &taskBtTx_attributes);
 
-  /* creation of taskDisplay */
-  taskDisplayHandle = osThreadNew(vtask_Display, NULL, &taskDisplay_attributes);
+  /* creation of taskMenu */
+  taskMenuHandle = osThreadNew(vtask_Menu, NULL, &taskMenu_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -338,55 +348,35 @@ void vtask_BtTx(void *argument)
   /* USER CODE END vtask_BtTx */
 }
 
-/* USER CODE BEGIN Header_vtask_Display */
+/* USER CODE BEGIN Header_vtask_Menu */
 /**
-* @brief Function implementing the taskDisplay thread.
+* @brief Function implementing the taskMenu thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_vtask_Display */
-void vtask_Display(void *argument)
+/* USER CODE END Header_vtask_Menu */
+void vtask_Menu(void *argument)
 {
-  /* USER CODE BEGIN vtask_Display */
-        /* 事件标志返回值 */
-        uint32_t flags;
-        /* 传感器数据 */
-        MPU6050_Data sensor;
-        /* 1 = 已经拿到过有效传感器数据 */
-        uint8_t sensor_valid = 0U;
-        /* 传给 UI 的一帧数据模型 */
-        AppUiModel_t model;
+  /* USER CODE BEGIN vtask_Menu */
   /* Infinite loop */
+        /* 本次输入消息（编码器增量 + 按键事件） */
+        MenuMsg msg;
         for(;;)
-          {
-                flags = osEventFlagsWait(evtSystemFlagsHandle,
-                  EVT_DISPLAY_DIRTY,
-                  osFlagsWaitAny, pdMS_TO_TICKS(200));
-                  /* CMSIS-RTOS2 超时/出错时返回 osFlagsErrorXxx（bit31 = 1，超时 = 0xFFFFFFFE），
-   其 bit2/bit3 也是 1，会被下面两个 if 误判成事件发生，所以必须先清零，否则熄屏不触发。 */
-                if ((flags & osFlagsError) != 0U)
-                {
-                        flags = 0U;
-                }
-                if ((flags & EVT_DISPLAY_DIRTY) != 0U)
-                {
-                        osEventFlagsClear(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
-                }
+        {
+                /* 等待20ms，如果有输入，不等直接执行下面 */
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
 
-                if (xQueuePeek(queueSensorDataHandle, &sensor, 0) == pdTRUE)
-                {
-                        sensor_valid = 1U;
-                }
-                model.sensor       = &sensor;
-                model.sensor_valid = sensor_valid;
+                msg.delta    = app_input_encoder_delta();
+                msg.button   = app_input_button_scan();
+                msg.reserved = 0U;
 
-                if (bsp_i2c_lock(100U) != 0U)
+                if ((msg.delta != 0) || (msg.button != BTN_NONE))
                 {
-                        app_ui_render(&model);
-                        bsp_i2c_unlock();
+                        osMessageQueuePut(queueMenuMsgHandle, &msg, 0U, 0U);
+                        osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
                 }
-          }
-  /* USER CODE END vtask_Display */
+        }
+  /* USER CODE END vtask_Menu */
 }
 
 /* TimerBtUpload_Callback function */
@@ -408,146 +398,5 @@ void app_steps_set(uint32_t steps)
 {
 
 }
-
-/**
- * @brief  在指定行写一行文本
- */
-static void ui_line(uint8_t row, const char* s)
-{
-        /* 行文本缓冲 */
-        char line[22];
-        /* 列下标 */
-        uint8_t i;
-
-        for (i = 0U; (i < 21U) && (s[i] != '\0'); i++)
-        {
-                line[i] = s[i];
-        }
-        for (; i < 21U; i++)
-        {
-                line[i] = ' ';
-        }
-        line[21] = '\0';
-
-        ssd1306_SetCursor(0U, row);
-        ssd1306_WriteString(line);
-}
-
-/**
- * @brief  清空列表区所有行（切页前先擦干净，避免残留）
- */
-static void ui_clear_rows(void)
-{
-        /* 行号 */
-        uint8_t r;
-
-        for (r = 0U; r <= 6U; r++)
-        {
-                ui_line((uint8_t)r, "");
-        }
-}
-
-/**
- * @brief  把浮点值格式化成对齐的定长文本（带前缀标签和符号）
- * @param  dst 输出缓冲
- * @param  n   dst 容量
- * @param  tag 前缀标签（可为 NULL）
- * @param  v   待格式化的原始值
- * @param  dec 小数位数
- * @param  width 数值部分的显示宽度
- * @param  tail 后缀字符串(单位)
- */
-static void fmt_fix(char* dst, size_t n, const char* tag, float v,
-                    unsigned dec, unsigned width, const char* tail)
-{
-        /* 数值部分的文本 */
-        char num[16];
-        long scale = (dec == 3U) ? 1000L : 10L;
-        long s     = (long)((v * (float)scale) + ((v >= 0.0f) ? 0.5f : -0.5f));
-        long ip    = s / scale;
-        long fp    = s % scale;
-        /* 符号字符串，正负号 */
-        const char* sign = "";
-
-        if (fp < 0)
-        {
-                fp = -fp;
-        }
-
-        if ((s < 0) && (ip == 0))
-        {
-                sign = "-";
-        }
-
-        if (dec == 3U)
-        {
-                snprintf(num, sizeof(num), "%s%ld.%03ld", sign, ip, fp);
-        }
-        else
-        {
-                snprintf(num, sizeof(num), "%s%ld.%ld", sign, ip, fp);
-        }
-
-        if (width == 5U)
-        {
-                snprintf(dst, n, "%s%5s%s", tag, num, tail);
-        }
-        else
-        {
-                snprintf(dst, n, "%s%7s%s", tag, num, tail);
-        }
-}
-
-/**
- * @brief  ATTITUDE 页：pitch / roll / yaw（度）
- */
-static void view_attitude(const AppUiModel_t* m)
-{
-        /* 行文本缓冲 */
-        char buf[40];
-
-        ui_line(0U, "ATTITUDE");
-
-        if ((m->sensor != NULL) && (m->sensor_valid != 0U))
-        {
-                fmt_fix(buf, sizeof(buf), "PITCH", m->sensor->pitch, 1U, 7U, "");
-                ui_line(1U, buf);
-                fmt_fix(buf, sizeof(buf), "ROLL ", m->sensor->roll, 1U, 7U, "");
-                ui_line(3U, buf);
-                fmt_fix(buf, sizeof(buf), "YAW  ", m->sensor->yaw, 1U, 7U, "");
-                ui_line(5U, buf);
-        }
-        else
-        {
-                ui_line(1U, "PITCH      --");
-                ui_line(3U, "ROLL       --");
-                ui_line(5U, "YAW        --");
-        }
-}
-
-/**
- * @brief  根据输入的模型绘制对应内容
- */
-static void ui_view(const AppUiModel_t* m)
-{
-        ui_clear_rows();
-
-        view_attitude(m);
-}
-
-
-/**
- * @brief  渲染入口
- * @param  m 一帧所需的全部数据
- */
-void app_ui_render(const AppUiModel_t* m)
-{
-        if (m != NULL)
-        {
-                ui_view(m);
-        }
-        ssd1306_UpdateScreen();
-}
-
 /* USER CODE END Application */
 

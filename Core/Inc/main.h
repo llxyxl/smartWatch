@@ -40,14 +40,6 @@ extern "C" {
 
 #define EVT_DISPLAY_DIRTY (1UL << 2) /* 界面需要重绘 */
 
-typedef struct
-{
-        const MPU6050_Data* sensor;       /* 最近一帧传感器数据指针   */
-        uint8_t sensor_valid;             /* 1 = 传感器数据有效  */
-} AppUiModel_t;
-
-void app_ui_render(const AppUiModel_t* m);
-
 /**
  * @brief  直接设定累计步数
  */
