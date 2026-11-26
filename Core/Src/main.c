@@ -30,6 +30,7 @@
 #include "ssd1306.h"
 #include "mpu6050.h"
 #include "encoder.h"
+#include "bluetooth.h"
 #include "ui_display.h"
 /* USER CODE END Includes */
 
@@ -103,7 +104,9 @@ int main(void)
         bsp_i2c_init();
         ssd1306_Init();
         MPU6050_Init();
+        app_ui_init();
         app_input_init();
+        Bluetooth_Init();
         
         MPU6050_CalibrateGyro();
 

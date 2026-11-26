@@ -1,3 +1,6 @@
+#ifndef SMARTWATCH_BT_APP_H
+#define SMARTWATCH_BT_APP_H
+
 #include "bluetooth.h"
 #include"bt_proto.h"
 #include "usart.h"
@@ -66,3 +69,7 @@ void BtApp_OnUploadTick(void);
 void BtApp_SendTextNow(void);
 
 void BtApp_SetTextMode(uint8_t mode);
+
+uint8_t BtApp_GetTextMode(void);
+
+#endif

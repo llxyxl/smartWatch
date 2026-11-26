@@ -9,6 +9,18 @@
 /* 读取等待时间：兼作"帧间超时"的判定粒度 */
 #define BT_RX_WAIT_MS 20U
 
+
+/**
+ * @brief  链路初始化
+ */
+void Bluetooth_Init(void)
+{
+        BtApp_Init();                 /* 业务状态复位 */
+        bt_proto_init(BtApp_OnFrame); /* 注册命令回调以及复位解析状态机  */
+        bsp_uart_init();              /* 建 stream buffer以及启动接收    */
+}
+
+
 /**
  * @brief  接收与错误善后（taskBtRx 每轮调用一次）
  */

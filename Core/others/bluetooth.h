@@ -40,4 +40,6 @@ typedef struct
 
 void Bluetooth_ProcessReceived(void);
 
+void Bluetooth_Init(void);
+
 #endif

@@ -88,6 +88,13 @@ const osThreadAttr_t taskMenu_attributes = {
   .stack_size = 160 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
+/* Definitions for taskDisplay */
+osThreadId_t taskDisplayHandle;
+const osThreadAttr_t taskDisplay_attributes = {
+  .name = "taskDisplay",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
 /* Definitions for queueBtTxFrame */
 osMessageQueueId_t queueBtTxFrameHandle;
 const osMessageQueueAttr_t queueBtTxFrame_attributes = {
@@ -134,6 +141,7 @@ void vtask_Sensor(void *argument);
 void vtask_BtRx(void *argument);
 void vtask_BtTx(void *argument);
 void vtask_Menu(void *argument);
+void vtask_Display(void *argument);
 void TimerBtUpload_Callback(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -229,6 +237,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of taskMenu */
   taskMenuHandle = osThreadNew(vtask_Menu, NULL, &taskMenu_attributes);
+
+  /* creation of taskDisplay */
+  taskDisplayHandle = osThreadNew(vtask_Display, NULL, &taskDisplay_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -377,6 +388,71 @@ void vtask_Menu(void *argument)
                 }
         }
   /* USER CODE END vtask_Menu */
+}
+
+/* USER CODE BEGIN Header_vtask_Display */
+/**
+* @brief Function implementing the taskDisplay thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vtask_Display */
+void vtask_Display(void *argument)
+{
+  /* USER CODE BEGIN vtask_Display */
+  /* Infinite loop */
+        /* 传给 UI 的一帧数据模型 */
+        AppUiModel_t model;
+        /* 传感器快照 */
+        MPU6050_Data sensor;
+        /* 本次要处理/丢弃的菜单消息 */
+        MenuMsg msg;
+        /* 事件标志返回值 */
+        uint32_t flags;
+        /* 1 = 已经拿到过有效传感器数据 */
+        uint8_t sensor_valid = 0U;
+        memset(&sensor, 0, sizeof(sensor));
+
+        for (;;)
+        {
+                flags = osEventFlagsWait(evtSystemFlagsHandle,
+                                         EVT_DISPLAY_DIRTY,
+                                         osFlagsWaitAny, pdMS_TO_TICKS(200));
+                /* CMSIS-RTOS2 超时/出错时返回 osFlagsErrorXxx（bit31 = 1，超时 = 0xFFFFFFFE），
+		   其 bit2/bit3 也是 1，会被下面两个 if 误判成事件发生，所以必须先清零，否则熄屏不触发。 */
+                if ((flags & osFlagsError) != 0U)
+                {
+                        flags = 0U;
+                }
+
+                if ((flags & EVT_DISPLAY_DIRTY) != 0U)
+                {
+                        osEventFlagsClear(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
+                }
+
+                while (osMessageQueueGet(queueMenuMsgHandle, &msg, NULL, 0U) == osOK)
+                {
+                        if (app_ui_on_input(&msg) == APP_UI_ACT_TOGGLE_UPLOAD)
+                        {
+                                BtApp_SetUpload((uint8_t)((BtApp_GetUpload() == 0U) ? 1U : 0U));
+                        }
+                }
+
+                if (xQueuePeek(queueSensorDataHandle, &sensor, 0) == pdTRUE)
+                {
+                        sensor_valid = 1U;
+                }
+
+                model.sensor       = &sensor;
+                model.sensor_valid = sensor_valid;
+
+                if (bsp_i2c_lock(100U) != 0U)
+                {
+                        app_ui_render(&model);
+                        bsp_i2c_unlock();
+                }
+        }
+  /* USER CODE END vtask_Display */
 }
 
 /* TimerBtUpload_Callback function */

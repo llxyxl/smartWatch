@@ -26,7 +26,7 @@ static volatile uint8_t s_remote_valid = 0U; /* 1 = 收到过且 s_remote 有效
 /* 上传开关 */
 static volatile uint8_t s_upload = 1U; /* 默认开 */
 
-static BtAppStats_t s_stats; /* 业务层统计（BT STAT 页 / DEBUG 页显示） */
+static BtAppStats_t s_stats; /* 业务层统计 */
 
 /**
  * @brief  整行转大写，按第一个空格拆出"命令/参数"（命令大小写不敏感）
@@ -567,4 +567,10 @@ void BtApp_SetTextMode(uint8_t mode)
         {
                 BtApp_SendTextNow(); /* 先补一行，用于确认切换生效 */
         }
+}
+
+/* 取当前发送格式（BT_APP_MODE_FRAME / BT_APP_MODE_TEXT） */
+uint8_t BtApp_GetTextMode(void)
+{
+        return s_text_mode;
 }
