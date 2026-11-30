@@ -39,6 +39,7 @@ extern "C" {
 #define EVT_UPLOAD_TICK (1UL << 0)  /* 上传节拍 */
 
 #define EVT_DISPLAY_DIRTY (1UL << 2) /* 界面需要重绘 */
+#define EVT_ALARM_HIT (1UL << 3)     /* 闹钟到达 */
 
 /**
  * @brief  直接设定累计步数

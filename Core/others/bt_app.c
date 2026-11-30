@@ -1,6 +1,7 @@
 #include "bt_app.h"
 
 extern osMessageQueueId_t queueSensorDataHandle; /* 传感器数据队列：taskSensor 到 taskBtTx 上传用       */
+extern osMessageQueueId_t queueBtCmdHandle;      /* 下行命令队列：解析出合法帧后入队，业务任务取走处理 */
 
 /* 最后收到的传感器值（用于上传组帧；只被 taskBtTx 使用） */
 static MPU6050_Data s_last_sensor;       /* 最近一次本地采样的传感器值             */
@@ -260,6 +261,23 @@ static uint8_t text_make_line(char* dst, size_t cap)
         return 1U;
 }
 
+/**
+ * @brief  20 字节数据段 -> MPU6050 数据
+ */
+static void unpack_sensor(const uint8_t* p, MPU6050_Data* d)
+{
+        d->accel_x = (float)bt_proto_get_i16be(&p[0]) / 1000.0f;
+        d->accel_y = (float)bt_proto_get_i16be(&p[2]) / 1000.0f;
+        d->accel_z = (float)bt_proto_get_i16be(&p[4]) / 1000.0f;
+        d->gyro_x  = (float)bt_proto_get_i16be(&p[6]) / 10.0f;
+        d->gyro_y  = (float)bt_proto_get_i16be(&p[8]) / 10.0f;
+        d->gyro_z  = (float)bt_proto_get_i16be(&p[10]) / 10.0f;
+        d->roll    = (float)bt_proto_get_i16be(&p[12]) / 100.0f;
+        d->pitch   = (float)bt_proto_get_i16be(&p[14]) / 100.0f;
+        d->yaw     = (float)bt_proto_get_i16be(&p[16]) / 100.0f;
+        d->temp    = (float)bt_proto_get_i16be(&p[18]) / 100.0f;
+}
+
 /* 业务层初始化 */
 void BtApp_Init(void)
 {
@@ -268,15 +286,92 @@ void BtApp_Init(void)
         s_last_rx_ms        = HAL_GetTick();
         s_text_len       = 0U;
         s_text_suppress  = 0U;
+        app_alarm_init();
         memset(&s_remote, 0, sizeof(s_remote));
         memset(&s_stats, 0, sizeof(s_stats));
 }
 
-// TODO 命令解析
 void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
 {
+        BtCmdMsg_t msg;
+        uint8_t n;
 
+        s_last_rx_ms = HAL_GetTick();
+        s_stats.rx_frames++;
+
+        switch (cmd)
+        {
+                case CMD_SYNC_TIME: /* 0x01 设置时间：6 字节 */
+                        // TODO 蓝牙设置时间
+                        break;
+
+                case CMD_STEP_DATA: /* 0x02 步数 */
+                        if ((data != NULL) && (len >= 4U))
+                        {
+                                app_steps_set(bt_proto_get_u32le(data));
+                        }
+                        else
+                        {
+                                s_stats.bad_frames++;
+                        }
+                        break;
+
+                case CMD_SENSOR_DATA: /* 0x03 双向 */
+                        if ((data != NULL) && (len == 1U))
+                        {
+                                BtApp_SetUpload(data[0]); /* 主机控制上传开关 */
+                        }
+                        else if ((data != NULL) && (len >= 20U))
+                        {
+                                MPU6050_Data tmp;
+
+                                unpack_sensor(data, &tmp);
+
+                                taskENTER_CRITICAL();
+                                s_remote       = tmp;
+                                s_remote_valid = 1U;
+                                taskEXIT_CRITICAL();
+                        }
+                        else
+                        {
+                                s_stats.bad_frames++;
+                        }
+                        break;
+
+                case CMD_SET_ALARM: /* 0x04 闹钟：时, 分 */
+                        if ((data != NULL) && (len >= 2U) &&
+                            (BtApp_SetAlarm(data[0], data[1]) == 0U))
+                        {
+                                s_stats.bad_frames++; /* 时分越界：记坏帧，不改闹钟 */
+                        }
+                        break;
+
+                case CMD_DEV_STATUS: /* 0x05 查询状态：立刻回状态帧 */
+                        BtApp_SendStatus();
+                        break;
+
+                case CMD_HOST_DIAG: /* 0x06 查询诊断：回 20 字节统计 */
+                        // TODO 看门狗诊断
+                        break;
+
+                default: /* 未知命令：记数，不影响链路 */
+                        s_stats.unknown_cmds++;
+                        break;
+        }
+
+        /* 投递一份给 queueBtCmd（16 x 32B），供 taskMonitor 记录"最近的主机命令"。
+           队列满就丢：只用来观测，不是控制通路，所以不能在这里阻塞。 */
+        n       = (len > BT_CMD_DATA_MAX) ? BT_CMD_DATA_MAX : len;
+        msg.cmd = cmd;
+        msg.len = n;
+        memset(msg.data, 0, sizeof(msg.data));
+        if ((n > 0U) && (data != NULL))
+        {
+                memcpy(msg.data, data, (size_t)n);
+        }
+        osMessageQueuePut(queueBtCmdHandle, &msg, 0U, 0U);
 }
+
 
 void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
 {
@@ -432,10 +527,18 @@ uint32_t BtApp_GetSteps(void)
         return app_steps_get();
 }
 
-// TODO 是否设置闹钟，0代表未设置
 uint8_t BtApp_GetAlarm(uint8_t* hour, uint8_t* min)
 {
-        return 0;
+        return app_alarm_GetAlarm(hour,min);
+}
+
+/**
+ * @brief  本地设置闹钟（菜单 ALARM SET 页与上位机 0x04 共用同一条通路）
+ * @retval 1 = 已生效，0 = 时分越界
+ */
+uint8_t BtApp_SetAlarm(uint8_t hour, uint8_t min)
+{
+        return app_alarm_SetAlarm(hour,min);
 }
 
 void BtApp_SetUpload(uint8_t enable)
@@ -507,7 +610,7 @@ void BtApp_OnUploadTick(void)
                 }
         }
 
-        /* 步数变化时单独上报一次，值不变就不发，避免刷屏 */
+        /* 步数变化时单独上报一次 */
         steps = app_steps_get();
         if (steps != s_last_steps)
         {
@@ -522,7 +625,7 @@ void BtApp_OnUploadTick(void)
                 s_last_steps = steps;
         }
 
-        /* 每 10 个节拍补一帧状态 */
+        /* 每 10 个节拍发状态 */
         s_upload_div++;
         if (s_upload_div >= BT_APP_UPLOAD_DIV)
         {
@@ -566,7 +669,7 @@ void BtApp_SendTextNow(void)
         }
 }
 
-/* 设置发送格式：只有 BT_APP_MODE_TEXT 按文本处理，其余值都当帧模式，切到文本模式先补发一行 */
+/* 设置发送格式 */
 void BtApp_SetTextMode(uint8_t mode)
 {
         uint8_t m = (mode == BT_APP_MODE_TEXT) ? BT_APP_MODE_TEXT : BT_APP_MODE_FRAME;
@@ -579,7 +682,7 @@ void BtApp_SetTextMode(uint8_t mode)
 
         if (m == BT_APP_MODE_TEXT)
         {
-                BtApp_SendTextNow(); /* 先补一行，用于确认切换生效 */
+                BtApp_SendTextNow(); /* 先发一行，用于确认切换生效 */
         }
 }
 
@@ -588,3 +691,21 @@ uint8_t BtApp_GetTextMode(void)
 {
         return s_text_mode;
 }
+
+/**
+* @brief 每秒处理:闹钟到点判断，TODO 时间写入判断
+* @retval 1 = 本拍刚进入振铃
+*/
+uint8_t BtApp_OnHousekeeping(void)
+{
+        /* 闹钟振铃次数 */
+        uint8_t alarm_count = 0;
+        /* 1 = 本拍刚刚进入振铃 */
+        uint8_t hit = app_alarm_houseKeeping(&alarm_count);
+        s_stats.alarm_hits+=alarm_count;
+
+        // TODO 时间写入
+
+        return hit;
+}
+

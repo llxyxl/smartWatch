@@ -55,4 +55,8 @@ void bt_proto_put_u32le(uint8_t* p, uint32_t v);
 
 void bt_proto_stats_reset(void);
 
+uint32_t bt_proto_get_u32le(const uint8_t* p);
+
+int16_t bt_proto_get_i16be(const uint8_t* p);
+
 #endif

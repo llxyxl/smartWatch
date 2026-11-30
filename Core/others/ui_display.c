@@ -2,6 +2,12 @@
 #include "view.h"
 #include "ssd1306.h"
 
+extern uint8_t alarm_edit_hour;
+extern uint8_t alarm_edit_min;
+extern uint8_t alarm_until;
+extern uint8_t beep_on;
+extern uint8_t beep_next_ms;
+
 /* 当前菜单层级：ROOT 一级 / SUB 二级 / ITEM 具体页面 */
 static AppUiLevel_t s_level = APP_UI_LEVEL_ROOT;
 /* 一级菜单光标位置 */
@@ -388,8 +394,23 @@ static void ui_item_begin(const AppUiItem_t* it)
         }
         else if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_ALARM_EDIT))
         {
-                /* 已有闹钟就从它开始编辑，没有就取当前时间 */
-                // TODO 通过编码器进行闹钟设置
+                /* 已有闹钟就从已有开始编辑，没有就取当前时间 */
+                if (BtApp_GetAlarm(&alarm_edit_hour, &alarm_edit_min) == 0U)
+                {
+                        /* 当前时间快照 */
+                        BtTime_t now_t;
+
+                        if (BtApp_GetTime(&now_t) != 0U)
+                        {
+                                alarm_edit_hour = now_t.hour;
+                                alarm_edit_min  = now_t.min;
+                        }
+                        else
+                        {
+                                alarm_edit_hour = APP_UI_ALARM_DEF_HOUR;
+                                alarm_edit_min  = APP_UI_ALARM_DEF_MIN;
+                        }
+                }
         }
         else if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_BRIGHTNESS))
         {
@@ -445,7 +466,7 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                 {
                         if (s_item_cur != 0U)
                         {
-                                // TODO 恢复出场设置
+                                // TODO 恢复出厂设置
                         }
                         s_level = APP_UI_LEVEL_SUB;
                 }
@@ -463,7 +484,48 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
         }
         if (it->view == APP_UI_VIEW_ALARM_EDIT)
         {
-                // TODO 闹钟编辑
+                if (msg->delta != 0)
+                {
+                        /* 时 0..23 / 分 0..59，转到底自动绕回，设起来更快 */
+                        int32_t hi = (s_item_cur == APP_UI_AF_HOUR) ? 23 : 59;
+                        int32_t v  = (s_item_cur == APP_UI_AF_HOUR) ? (int32_t)alarm_edit_hour
+                                                                    : (int32_t)alarm_edit_min;
+
+                        v += (int32_t)msg->delta;
+                        if (v < 0)
+                        {
+                                v = hi;
+                        }
+                        if (v > hi)
+                        {
+                                v = 0;
+                        }
+
+                        if (s_item_cur == APP_UI_AF_HOUR)
+                        {
+                                alarm_edit_hour = (uint8_t)v;
+                        }
+                        else
+                        {
+                                alarm_edit_min = (uint8_t)v;
+                        }
+                }
+                if (msg->button == BTN_SHORT)
+                {
+                        if ((s_item_cur + 1U) >= APP_UI_AF_COUNT)
+                        {
+                                BtApp_SetAlarm(alarm_edit_hour, alarm_edit_min);
+                                s_level = APP_UI_LEVEL_SUB; /* 提交后回 SETTINGS 列表 */
+                        }
+                        else
+                        {
+                                s_item_cur = (uint8_t)(s_item_cur + 1U);
+                        }
+                }
+                if (msg->button == BTN_LONG)
+                {
+                        s_level = APP_UI_LEVEL_SUB; /* 长按放弃本次修改 */
+                }
                 return APP_UI_ACT_NONE;
         }
         if (msg->delta != 0)
@@ -563,5 +625,22 @@ void app_ui_init(void)
         s_sub_cur         = 0U;
         s_list_top        = 0U;
         s_item_cur        = 0U;
-        // TODO 后续加入闹钟设置，蜂鸣器设置，debug页的初始化
+        alarm_until     = 0U;
+        alarm_edit_hour = 0U;
+        alarm_edit_min  = 0U;
+        beep_on         = 0U;
+        beep_next_ms    = 0U;
+        // TODO 后续加入debug页的初始化
+}
+
+/**
+ * @brief  把时间编辑的第 idx 个字段渲染成文本，光标所在字段加标记
+ */
+void ui_field_text(char* dst, uint8_t cur, uint8_t idx, unsigned int value)
+{
+        dst[0] = (idx == cur) ? '[' : ' ';
+        dst[1] = (char)('0' + ((value / 10U) % 10U));
+        dst[2] = (char)('0' + (value % 10U));
+        dst[3] = (idx == cur) ? ']' : ' ';
+        dst[4] = '\0';
 }

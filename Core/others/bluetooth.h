@@ -13,6 +13,14 @@
 /* 帧尾：校验和之后、CR LF 之前的结束字节 */
 #define FRAME_ETX 0x55
 
+#define BT_CMD_DATA_MAX 30
+typedef struct
+{
+        uint8_t cmd;                   /* 命令码 CMD_xxx      */
+        uint8_t len;                   /* data[] 的有效字节数 */
+        uint8_t data[BT_CMD_DATA_MAX]; /* 命令数据区          */
+} BtCmdMsg_t;                          /* sizeof = 32 */
+
 // 指令码
 /* 上位机 -> 板：对时，DATA = 紧凑时间 BtTime_t */
 #define CMD_SYNC_TIME 0x01
@@ -24,6 +32,8 @@
 #define CMD_SET_ALARM 0x04
 /* 板 -> 上位机：设备状态帧，DATA = 4 字节 */
 #define CMD_DEV_STATUS 0x05
+/* 主机查询诊断计数器（设备向上位机回 20 字节） */
+#define CMD_HOST_DIAG 0x06
 
 /* 时间信息 */
 typedef struct

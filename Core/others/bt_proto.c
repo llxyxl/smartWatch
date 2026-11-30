@@ -123,6 +123,25 @@ void bt_proto_init(BtProtoHandler_t handler)
 }
 
 /**
+ * @brief  从 2 字节按大端读出 int16
+ * @param  p 源缓冲（至少 2 字节）
+ * @retval 还原后的有符号值
+ */
+int16_t bt_proto_get_i16be(const uint8_t* p)
+{
+        return (int16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+/**
+ * @brief  从 4 字节按小端读出 uint32
+ */
+uint32_t bt_proto_get_u32le(const uint8_t* p)
+{
+        return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+               ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/**
  * @brief  清零全部统计计数
  */
 void bt_proto_stats_reset(void)

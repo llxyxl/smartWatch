@@ -33,6 +33,7 @@
 #include "ui_display.h"
 #include "encoder.h"
 #include "step.h"
+#include "alarm.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -96,6 +97,13 @@ const osThreadAttr_t taskDisplay_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
+/* Definitions for taskMonitor */
+osThreadId_t taskMonitorHandle;
+const osThreadAttr_t taskMonitor_attributes = {
+  .name = "taskMonitor",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 /* Definitions for queueBtTxFrame */
 osMessageQueueId_t queueBtTxFrameHandle;
 const osMessageQueueAttr_t queueBtTxFrame_attributes = {
@@ -110,6 +118,11 @@ const osMessageQueueAttr_t queueSensorData_attributes = {
 osMessageQueueId_t queueMenuMsgHandle;
 const osMessageQueueAttr_t queueMenuMsg_attributes = {
   .name = "queueMenuMsg"
+};
+/* Definitions for queueBtCmd */
+osMessageQueueId_t queueBtCmdHandle;
+const osMessageQueueAttr_t queueBtCmd_attributes = {
+  .name = "queueBtCmd"
 };
 /* Definitions for swTimerBtUpload */
 osTimerId_t swTimerBtUploadHandle;
@@ -143,6 +156,7 @@ void vtask_BtRx(void *argument);
 void vtask_BtTx(void *argument);
 void vtask_Menu(void *argument);
 void vtask_Display(void *argument);
+void vtask_Monitor(void *argument);
 void TimerBtUpload_Callback(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -219,6 +233,9 @@ void MX_FREERTOS_Init(void) {
   /* creation of queueMenuMsg */
   queueMenuMsgHandle = osMessageQueueNew (16, 4, &queueMenuMsg_attributes);
 
+  /* creation of queueBtCmd */
+  queueBtCmdHandle = osMessageQueueNew (16, 32, &queueBtCmd_attributes);
+
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
@@ -241,6 +258,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of taskDisplay */
   taskDisplayHandle = osThreadNew(vtask_Display, NULL, &taskDisplay_attributes);
+
+  /* creation of taskMonitor */
+  taskMonitorHandle = osThreadNew(vtask_Monitor, NULL, &taskMonitor_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -419,7 +439,7 @@ void vtask_Display(void *argument)
         for (;;)
         {
                 flags = osEventFlagsWait(evtSystemFlagsHandle,
-                                         EVT_DISPLAY_DIRTY,
+                                         EVT_DISPLAY_DIRTY| EVT_ALARM_HIT,
                                          osFlagsWaitAny, pdMS_TO_TICKS(200));
                 /* CMSIS-RTOS2 超时/出错时返回 osFlagsErrorXxx（bit31 = 1，超时 = 0xFFFFFFFE），
 		   其 bit2/bit3 也是 1，会被下面两个 if 误判成事件发生，所以必须先清零，否则熄屏不触发。 */
@@ -433,13 +453,27 @@ void vtask_Display(void *argument)
                         osEventFlagsClear(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
                 }
 
+                if ((flags & EVT_ALARM_HIT) != 0U)
+                {
+                        osEventFlagsClear(evtSystemFlagsHandle, EVT_ALARM_HIT);
+                        app_alarm_banner();
+                }
+
                 while (osMessageQueueGet(queueMenuMsgHandle, &msg, NULL, 0U) == osOK)
                 {
+                        /* 闹钟响铃期间：任何一次按键/转动都先停铃（这一分钟内不再响） */
+                        if (app_alarm_GetAlarmActive() != 0U)
+                        {
+                                app_alarm_stop();
+                        }
+
                         if (app_ui_on_input(&msg) == APP_UI_ACT_TOGGLE_UPLOAD)
                         {
                                 BtApp_SetUpload((uint8_t)((BtApp_GetUpload() == 0U) ? 1U : 0U));
                         }
                 }
+                /* 闹钟振铃节拍：响一下停一下 */
+                app_alarm_beep_tick((uint32_t)HAL_GetTick());
 
                 if (xQueuePeek(queueSensorDataHandle, &sensor, 0) == pdTRUE)
                 {
@@ -448,6 +482,7 @@ void vtask_Display(void *argument)
 
                 model.sensor       = &sensor;
                 model.sensor_valid = sensor_valid;
+                model.alarm_set    = BtApp_GetAlarm(&model.alarm_hour, &model.alarm_min);
 
                 if (bsp_i2c_lock(100U) != 0U)
                 {
@@ -456,6 +491,30 @@ void vtask_Display(void *argument)
                 }
         }
   /* USER CODE END vtask_Display */
+}
+
+/* USER CODE BEGIN Header_vtask_Monitor */
+/**
+* @brief Function implementing the taskMonitor thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vtask_Monitor */
+void vtask_Monitor(void *argument)
+{
+  /* USER CODE BEGIN vtask_Monitor */
+  /* Infinite loop */
+        /* 上次唤醒时刻 */
+        TickType_t xLastWakeTime = xTaskGetTickCount();
+        for(;;)
+        {
+                if (BtApp_OnHousekeeping() != 0U)
+                {
+                        osEventFlagsSet(evtSystemFlagsHandle, EVT_ALARM_HIT);
+                }
+                vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(1000));
+        }
+  /* USER CODE END vtask_Monitor */
 }
 
 /* TimerBtUpload_Callback function */

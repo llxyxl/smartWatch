@@ -3,6 +3,8 @@
 // TODO 各个视图函数等待实现
 
 extern uint8_t s_item_cur;
+extern uint8_t alarm_edit_hour;
+extern uint8_t alarm_edit_min;
 
 /**
  * @brief  ATTITUDE 页：pitch / roll / yaw（度）
@@ -213,7 +215,42 @@ void view_time_edit(void)
  */
 void view_alarm_edit(void)
 {
+        /* 行文本缓冲 */
+        char buf[40];
+        /* 时字段文本 */
+        char f0[5];
+        /* 分字段文本 */
+        char f1[5];
+        /* 光标所在字段 */
+        uint8_t cur = s_item_cur;
+        /* 已生效闹钟的时 */
+        uint8_t set_hour = 0U;
+        /* 已生效闹钟的分 */
+        uint8_t set_min = 0U;
 
+        ui_line(0U, "ALARM SET");
+
+        ui_field_text(f0, cur, APP_UI_AF_HOUR, (unsigned int)alarm_edit_hour);
+        ui_field_text(f1, cur, APP_UI_AF_MIN, (unsigned int)alarm_edit_min);
+        snprintf(buf, sizeof(buf), "    %s : %s", f0, f1);
+        ui_line(2U, buf);
+
+        snprintf(buf, sizeof(buf), "FIELD %u/%u", (unsigned int)(cur + 1U),
+                 (unsigned int)APP_UI_AF_COUNT);
+        ui_line(4U, buf);
+
+        if (BtApp_GetAlarm(&set_hour, &set_min) != 0U)
+        {
+                snprintf(buf, sizeof(buf), "ARMED %02u:%02u",
+                         (unsigned int)set_hour, (unsigned int)set_min);
+        }
+        else
+        {
+                snprintf(buf, sizeof(buf), "NOT SET");
+        }
+        ui_line(5U, buf);
+
+        ui_line(6U, "SHORT=OK LONG=QUIT");
 }
 
 /**

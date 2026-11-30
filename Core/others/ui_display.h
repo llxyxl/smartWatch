@@ -5,6 +5,7 @@
 #include "stdio.h"
 #include "encoder.h"
 #include "bt_app.h"
+#include "alarm.h"
 
 /* 取静态数组的元素个数 */
 #define APP_UI_TBL_SIZE(t) ((uint8_t)(sizeof(t) / sizeof((t)[0])))
@@ -19,7 +20,17 @@
 #define APP_UI_LIST_ROW(i) ((uint8_t)(1U + (i)))
 
 #define APP_UI_BRIGHT_LEVELS 4U  /* 亮度总档数（0..3），映射到 SSD1306 对比度 0x81 的值     */
-#define APP_UI_BRIGHT_DEFAULT 3U /* 默认档 = 3（最亮），上电/复位后使用
+#define APP_UI_BRIGHT_DEFAULT 3U /* 默认档 = 3（最亮），上电/复位后使用*/
+
+#define APP_UI_AF_HOUR 0U  /* 闹钟编辑字段 0：时               */
+#define APP_UI_AF_MIN 1U   /* 闹钟编辑字段 1：分               */
+#define APP_UI_AF_COUNT 2U /* 闹钟编辑字段总数                 */
+
+/* 闹钟命中后横幅显示时长（ms） */
+#define APP_UI_ALARM_BANNER_MS 5000U
+/* 闹钟设置页没有历史值时的默认时间：07:00 */
+#define APP_UI_ALARM_DEF_HOUR 7U
+#define APP_UI_ALARM_DEF_MIN 0U
 
 /* 当前界面层级 */
 typedef enum
@@ -71,6 +82,9 @@ typedef struct
         uint8_t still;                    /* 1 = 计步器判定静止   */
         uint8_t upload_on;                /* 上传开关状态：1 = 开 */
         uint8_t link_ok;                  /* 蓝牙链路在线：2 s 内收到过主机帧 */
+        uint8_t alarm_set;                /* 1 = 已设置闹钟 */
+        uint8_t alarm_hour;               /* 闹钟小时 0..23 */
+        uint8_t alarm_min;                /* 闹钟分钟 0..59  */
         uint32_t uptime_s;                /* 运行秒数               */
         const AppStepsInfo_t* steps_info; /* 计步器内部状态指针   */
 } AppUiModel_t;
@@ -125,5 +139,7 @@ void app_ui_init(void);
 void ui_cursor_row(uint8_t row, const char* mark, const char* name);
 
 AppUiAction_t app_ui_on_input(const MenuMsg* msg);
+
+void ui_field_text(char* dst, uint8_t cur, uint8_t idx, unsigned int value);
 
 #endif //SMARTWATCH_UI_DISPLAY_H

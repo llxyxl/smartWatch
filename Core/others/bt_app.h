@@ -5,6 +5,7 @@
 #include "bt_proto.h"
 #include "usart.h"
 #include "step.h"
+#include "alarm.h"
 
 #define BT_APP_TEXT_PERIOD_MS 4500U /* 文本发送周期：4.5 s                */
 #define BT_APP_TEXT_LINE_MAX 48U    /* 单行文本缓冲（含结尾 '\0'）       */
@@ -26,8 +27,14 @@
  */
 typedef struct
 {
+        uint32_t rx_frames;    /* 收到的合法帧数                      */
+        uint32_t bad_frames;   /* 长度/字段非法的帧数                 */
+        uint32_t unknown_cmds; /* 未知命令号数量                      */
+
         uint32_t upload_on;    /* 上传开关被改成"开"的次数            */
         uint32_t upload_off;   /* 上传开关被改成"关"的次数            */
+
+        uint32_t alarm_hits;   /* 闹钟命中次数                        */
 
         uint32_t sensor_sent;  /* 已上传的传感器帧数                  */
         uint32_t step_sent;    /* 已上报的步数帧数                    */
@@ -57,6 +64,8 @@ uint32_t BtApp_GetSteps(void);
 
 uint8_t BtApp_GetAlarm(uint8_t* hour, uint8_t* min);
 
+uint8_t BtApp_SetAlarm(uint8_t hour, uint8_t min);
+
 void BtApp_SetUpload(uint8_t enable);
 
 uint8_t BtApp_GetUpload(void);
@@ -72,5 +81,7 @@ void BtApp_SendTextNow(void);
 void BtApp_SetTextMode(uint8_t mode);
 
 uint8_t BtApp_GetTextMode(void);
+
+uint8_t BtApp_OnHousekeeping(void);
 
 #endif
