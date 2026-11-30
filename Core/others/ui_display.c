@@ -13,7 +13,7 @@ static uint8_t s_sub_cur = 0U;
 /* 列表滚动窗口第一行对应的项下标 */
 static uint8_t s_list_top = 0U;
 /* 具体页面里的字段光标 */
-static uint8_t s_item_cur = 0U;
+uint8_t s_item_cur = 0U;
 /* 当前亮度档（0 .. APP_UI_BRIGHT_LEVELS-1） */
 static uint8_t s_bright_level = APP_UI_BRIGHT_DEFAULT;
 /* 进入亮度编辑前的档位 */
@@ -175,7 +175,7 @@ void fmt_fix(char* dst, size_t n, const char* tag, float v,
 /**
  * @brief  在指定行画光标+项名
  */
-static void ui_cursor_row(uint8_t row, const char* mark, const char* name)
+void ui_cursor_row(uint8_t row, const char* mark, const char* name)
 {
         /* 拼好的整行文本 */
         char buf[24];

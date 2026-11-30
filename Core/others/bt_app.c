@@ -544,7 +544,7 @@ void BtApp_OnUploadTick(void)
 /* 立刻发一行文本，上传已关闭时不发 */
 void BtApp_SendTextNow(void)
 {
-        char line[BT_APP_TEXT_LINE_MAX];
+        char line[BT_APP_TEXT_LINE_MAX] = {0};
         uint8_t n;
 
         if (s_upload == 0U)

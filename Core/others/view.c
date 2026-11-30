@@ -2,6 +2,8 @@
 
 // TODO 各个视图函数等待实现
 
+extern uint8_t s_item_cur;
+
 /**
  * @brief  ATTITUDE 页：pitch / roll / yaw（度）
  */
@@ -51,23 +53,86 @@ void view_time_date(const AppUiModel_t* m)
  */
 void view_step_stat(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "STEP STAT");
+
+        snprintf(buf, sizeof(buf), "TOTAL %lu", (unsigned long)m->steps);
+        ui_line(1U, buf);
+
+        if (m->steps_info != NULL)
+        {
+                snprintf(buf, sizeof(buf), "OK %lu REJ %lu",
+                         (unsigned long)m->steps_info->accepted,
+                         (unsigned long)m->steps_info->rejected);
+                ui_line(3U, buf);
+
+                snprintf(buf, sizeof(buf), "GAP %lu ms",
+                         (unsigned long)m->steps_info->last_interval_ms);
+                ui_line(5U, buf);
+        }
+        else
+        {
+                ui_line(3U, "");
+                ui_line(5U, "");
+        }
 }
+
 
 /**
  * @brief  ACCEL 页：三轴加速度（g）
  */
 void view_accel(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "ACCEL g");
+
+        if ((m->sensor != NULL) && (m->sensor_valid != 0U))
+        {
+                fmt_fix(buf, sizeof(buf), "X ", m->sensor->accel_x, 3U, 7U, "");
+                ui_line(1U, buf);
+                fmt_fix(buf, sizeof(buf), "Y ", m->sensor->accel_y, 3U, 7U, "");
+                ui_line(3U, buf);
+                fmt_fix(buf, sizeof(buf), "Z ", m->sensor->accel_z, 3U, 7U, "");
+                ui_line(5U, buf);
+        }
+        else
+        {
+                ui_line(1U, "X      --");
+                ui_line(3U, "Y      --");
+                ui_line(5U, "Z      --");
+        }
 }
+
 
 /**
  * @brief  TEMP 页：芯片温度（degC）
  */
 void view_temp(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "TEMP");
+
+        if ((m->sensor != NULL) && (m->sensor_valid != 0U))
+        {
+                fmt_fix(buf, sizeof(buf), "", m->sensor->temp, 1U, 5U, " C");
+                ui_line(1U, buf);
+        }
+        else
+        {
+                ui_line(1U, "  --.- C");
+        }
+
+        snprintf(buf, sizeof(buf), "%s %s", MPU6050_ChipName(mpu6050_diag.who_am_i),
+                 (mpu6050_diag.init_result == 0U) ? "OK" : "FAIL");
+        ui_line(3U, buf);
+
+        ui_line(5U, "");
 }
 
 
@@ -76,24 +141,64 @@ void view_temp(const AppUiModel_t* m)
  */
 void view_sport_steps(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "SPORT STEPS");
+
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)m->steps);
+        ui_line(1U, buf);
+
+        ui_line(3U, (m->still != 0U) ? "STATE STILL" : "STATE MOVING");
+        ui_line(5U, "SINCE BOOT/SYNC");
 }
+
 
 /**
  * @brief  DIST 页：总距离 = 步数 x 步幅
  */
 void view_sport_dist(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
+        /* 总距离（厘米） */
+        uint32_t cm = m->steps * APP_UI_STRIDE_CM;
 
+        ui_line(0U, "SPORT DIST");
+
+        snprintf(buf, sizeof(buf), "%lu.%02lu m",
+                 (unsigned long)(cm / 100U), (unsigned long)((cm % 100U) / 10U));
+        ui_line(1U, buf);
+
+        snprintf(buf, sizeof(buf), "%lu cm/step", (unsigned long)APP_UI_STRIDE_CM);
+        ui_line(3U, buf);
+
+        snprintf(buf, sizeof(buf), "FROM %lu STEPS", (unsigned long)m->steps);
+        ui_line(5U, buf);
 }
+
 
 /**
  * @brief  KCAL 页：按步数估算消耗
  */
 void view_sport_kcal(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
+        uint32_t c100 = (m->steps * APP_UI_KCAL_PER_STEP_MILLI) / 10U;
 
+        ui_line(0U, "SPORT KCAL");
+
+        snprintf(buf, sizeof(buf), "%lu.%02lu kcal",
+                 (unsigned long)(c100 / 100U), (unsigned long)(c100 % 100U));
+        ui_line(1U, buf);
+
+        snprintf(buf, sizeof(buf), "FROM %lu STEPS", (unsigned long)m->steps);
+        ui_line(3U, buf);
+
+        ui_line(5U, "ESTIMATE ONLY");
 }
+
 
 /**
  * @brief  TIME SET 页：年/月/日/时/分 5 个字段 + 光标
@@ -116,23 +221,73 @@ void view_alarm_edit(void)
  */
 void view_bt_mode(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
+        /* 文本行周期(ms) */
+        uint32_t period = BT_APP_TEXT_PERIOD_MS;
 
+        ui_line(0U, "BT MODE");
+
+        snprintf(buf, sizeof(buf), "FORMAT %s",
+                 (BtApp_GetTextMode() == BT_APP_MODE_TEXT) ? "TEXT" : "HEX");
+        ui_line(1U, buf);
+
+        snprintf(buf, sizeof(buf), "SEND   %lu.%lu s",
+                 (unsigned long)(period / 1000U),
+                 (unsigned long)((period % 1000U) / 100U));
+        ui_line(3U, buf);
+
+        snprintf(buf, sizeof(buf), "UPLOAD %s LINK %s",
+                 (m->upload_on != 0U) ? "ON" : "OFF",
+                 (m->link_ok != 0U) ? "ON" : "OFF");
+        ui_line(5U, buf);
 }
+
 
 /**
  * @brief  BRIGHTNESS 页：亮度档编辑 + 亮度条，确认后写面板对比度寄存器
  */
 void view_brightness(void)
 {
+        /* 行文本缓冲 */
+        char buf[40];
+        /* 亮度条（10 格） */
+        char bar[11];
+        /* 循环下标 */
+        uint8_t i;
+        uint8_t n  = (uint8_t)s_item_cur;
+        uint8_t on = (uint8_t)(((uint32_t)(n + 1U) * 10U) / (uint32_t)APP_UI_BRIGHT_LEVELS);
 
+        for (i = 0U; i < 10U; i++)
+        {
+                bar[i] = (i < on) ? '#' : '-';
+        }
+        bar[10] = '\0';
+
+        ui_line(0U, "BRIGHTNESS");
+
+        snprintf(buf, sizeof(buf), "LEVEL %u/%u",
+                 (unsigned int)(n + 1U), (unsigned int)APP_UI_BRIGHT_LEVELS);
+        ui_line(1U, buf);
+
+        snprintf(buf, sizeof(buf), "[%s]", bar);
+        ui_line(3U, buf);
+
+        ui_line(5U, "LIVE PREVIEW");
 }
+
 
 /**
  * @brief  FACTORY RST 页：提示需长按确认，确认后清运行状态
  */
 void view_factory(void)
 {
+        ui_line(0U, "FACTORY RESET?");
 
+        ui_cursor_row(1U, (s_item_cur == 0U) ? ">" : " ", "CANCEL");
+        ui_cursor_row(3U, (s_item_cur != 0U) ? ">" : " ", "ERASE ALL");
+
+        ui_line(5U, "STEPS/UP/BRIGHT");
 }
 
 /**
@@ -140,15 +295,29 @@ void view_factory(void)
  */
 void view_vbat(void)
 {
-
+        ui_line(0U, "VBAT");
+        ui_line(1U, "N/A");
+        ui_line(3U, "NO ADC CHANNEL");
+        ui_line(5U, "NEED HW DIVIDER");
 }
 
 /**
- * @brief  FW VER 页：固件版本号(BT_APP_FW_VERSION) + 编译日期/时间
+ * @brief  FW VER 页：固件版本号(BT_APP_FW_VERSION)
  */
 void view_fw_ver(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "FIRMWARE");
+
+        snprintf(buf, sizeof(buf), "BT APP 0x%02X", (unsigned int)BT_APP_FW_VERSION);
+        ui_line(1U, buf);
+
+        snprintf(buf, sizeof(buf), "UPTIME %lu s", (unsigned long)m->uptime_s);
+        ui_line(3U, buf);
+
+        ui_line(5U, "PROTO 0x01-0x06");
 }
 
 /**
@@ -173,5 +342,16 @@ void view_debug(const AppUiModel_t* m)
  */
 void view_bt_pair(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "BT PAIR");
+
+        snprintf(buf, sizeof(buf), "UPLOAD %s", (m->upload_on != 0U) ? "ON" : "OFF");
+        ui_line(1U, buf);
+
+        snprintf(buf, sizeof(buf), "LINK   %s", (m->link_ok != 0U) ? "ONLINE" : "OFFLINE");
+        ui_line(3U, buf);
+
+        ui_line(5U, "MODULE DOES PAIRING");
 }

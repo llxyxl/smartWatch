@@ -1,6 +1,12 @@
 #ifndef SMARTWATCH_VIEW_H
 #define SMARTWATCH_VIEW_H
 #include "ui_display.h"
+#include "step.h"
+
+/* 步长 70 cm，用于估算距离 */
+#define APP_UI_STRIDE_CM 70U
+/* 每步 0.04 kcal，用于估算消耗 */
+#define APP_UI_KCAL_PER_STEP_MILLI 40U
 
 void view_attitude(const AppUiModel_t* m);
 

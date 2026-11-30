@@ -67,6 +67,12 @@ typedef struct
 {
         const MPU6050_Data* sensor;       /* 最近一帧传感器数据指针   */
         uint8_t sensor_valid;             /* 1 = 传感器数据有效  */
+        uint32_t steps;                   /* 累计步数  */
+        uint8_t still;                    /* 1 = 计步器判定静止   */
+        uint8_t upload_on;                /* 上传开关状态：1 = 开 */
+        uint8_t link_ok;                  /* 蓝牙链路在线：2 s 内收到过主机帧 */
+        uint32_t uptime_s;                /* 运行秒数               */
+        const AppStepsInfo_t* steps_info; /* 计步器内部状态指针   */
 } AppUiModel_t;
 
 /* 菜单项：描述菜单里的一行以及按下后去哪儿*/
@@ -115,6 +121,8 @@ void fmt_fix(char* dst, size_t n, const char* tag, float v,
 void ui_view(const AppUiModel_t* m);
 
 void app_ui_init(void);
+
+void ui_cursor_row(uint8_t row, const char* mark, const char* name);
 
 AppUiAction_t app_ui_on_input(const MenuMsg* msg);
 
