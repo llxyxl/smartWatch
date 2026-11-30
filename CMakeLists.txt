@@ -42,6 +42,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/others/ui_display.c
         Core/others/encoder.c
         Core/others/view.c
+        Core/others/step.c
 )
 
 # Add STM32CubeMX generated sources
