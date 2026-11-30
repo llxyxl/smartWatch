@@ -32,6 +32,7 @@
 #include "usart.h"
 #include "ui_display.h"
 #include "encoder.h"
+#include "step.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -294,8 +295,10 @@ void vtask_Sensor(void *argument)
                         MPU6050_ReadAll(&data);
                         bsp_i2c_unlock();
 
-                        // TODO 计步更新
-                        osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
+                        if (app_steps_update(&data, (uint32_t)HAL_GetTick()) != 0U)
+                        {
+                                osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
+                        }
                         xQueueOverwrite(queueSensorDataHandle, &data);
                 }
 
@@ -466,13 +469,5 @@ void TimerBtUpload_Callback(void *argument)
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
-/**TODO 步数设置
- * @brief  直接设置步数
- * @param  steps 新的步数
- */
-void app_steps_set(uint32_t steps)
-{
-
-}
 /* USER CODE END Application */
 

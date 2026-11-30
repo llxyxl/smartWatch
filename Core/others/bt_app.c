@@ -7,6 +7,7 @@ static MPU6050_Data s_last_sensor;       /* 最近一次本地采样的传感器
 static uint8_t s_last_sensor_valid = 0U; /* 1 = 至少收到过一帧，可以组帧上传       */
 
 static uint8_t s_upload_div  = 0U;          /* 上传节拍计数，0..BT_APP_UPLOAD_DIV */
+static uint32_t s_last_steps = 0xFFFFFFFFU; /* 上一次上报过的步数 */
 
 static volatile uint8_t s_text_mode  = BT_APP_MODE_FRAME; /* 发送格式：BT_APP_MODE_FRAME(默认)/TEXT */
 static volatile uint8_t s_text_temp  = 1U;                /* 1 = 文本行里带温度 TEMP                 */
@@ -379,10 +380,10 @@ void BtApp_SendStepFrame(uint32_t steps)
         }
 }
 
-/* TODO 直接设置步数 */
+/* 直接设置步数 */
 void BtApp_SetSteps(uint32_t steps)
 {
-
+        app_steps_set(steps);
 }
 
 /* 上报 4 字节状态帧：固件版本 / 芯片 ID / 上传开关 / MPU 是否就绪 */
@@ -428,8 +429,7 @@ uint8_t BtApp_GetRemoteData(MPU6050_Data* out)
 /* 取当前步数 */
 uint32_t BtApp_GetSteps(void)
 {
-        // TODO
-        return 0;
+        return app_steps_get();
 }
 
 // TODO 是否设置闹钟，0代表未设置
@@ -485,6 +485,7 @@ uint8_t BtApp_LinkOk(uint32_t now_ms)
 void BtApp_OnUploadTick(void)
 {
         uint8_t payload[20];
+        uint32_t steps;
 
         /* 传感器帧：只有上传开关打开时才发 */
         if (s_upload != 0U)
@@ -506,7 +507,20 @@ void BtApp_OnUploadTick(void)
                 }
         }
 
-        // TODO 这里后续加入步数发送
+        /* 步数变化时单独上报一次，值不变就不发，避免刷屏 */
+        steps = app_steps_get();
+        if (steps != s_last_steps)
+        {
+                uint8_t sbuf[4];
+
+                bt_proto_put_u32le(sbuf, steps);
+                if ((s_text_mode == BT_APP_MODE_FRAME) && (s_last_steps != 0xFFFFFFFFU) &&
+                    (bt_proto_send(CMD_STEP_DATA, sbuf, 4U) != 0U))
+                {
+                        s_stats.step_sent++;
+                }
+                s_last_steps = steps;
+        }
 
         /* 每 10 个节拍补一帧状态 */
         s_upload_div++;

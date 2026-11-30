@@ -32,6 +32,7 @@
 #include "encoder.h"
 #include "bluetooth.h"
 #include "ui_display.h"
+#include "step.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -109,6 +110,7 @@ int main(void)
         Bluetooth_Init();
         
         MPU6050_CalibrateGyro();
+        app_steps_init();
 
   /* USER CODE END 2 */
 

@@ -2,8 +2,9 @@
 #define SMARTWATCH_BT_APP_H
 
 #include "bluetooth.h"
-#include"bt_proto.h"
+#include "bt_proto.h"
 #include "usart.h"
+#include "step.h"
 
 #define BT_APP_TEXT_PERIOD_MS 4500U /* 文本发送周期：4.5 s                */
 #define BT_APP_TEXT_LINE_MAX 48U    /* 单行文本缓冲（含结尾 '\0'）       */
