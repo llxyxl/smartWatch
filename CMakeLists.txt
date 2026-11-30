@@ -43,6 +43,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/others/encoder.c
         Core/others/view.c
         Core/others/step.c
+        Core/others/alarm.c
 )
 
 # Add STM32CubeMX generated sources
@@ -66,7 +67,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-        Core/others/ssd1306.h
     # Add user defined symbols
 )
 
