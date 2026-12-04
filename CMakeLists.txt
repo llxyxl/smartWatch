@@ -44,6 +44,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/others/view.c
         Core/others/step.c
         Core/others/alarm.c
+        Core/others/time_store.c
+        Core/others/time_store_flash.c
 )
 
 # Add STM32CubeMX generated sources
