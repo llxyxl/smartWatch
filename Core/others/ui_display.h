@@ -32,6 +32,13 @@
 #define APP_UI_ALARM_DEF_HOUR 7U
 #define APP_UI_ALARM_DEF_MIN 0U
 
+#define APP_UI_TF_YEAR 0U  /* 字段 0：年（存储的是 年 - 2000） */
+#define APP_UI_TF_MON 1U   /* 字段 1：月                      */
+#define APP_UI_TF_DAY 2U   /* 字段 2：日                      */
+#define APP_UI_TF_HOUR 3U  /* 字段 3：时                      */
+#define APP_UI_TF_MIN 4U   /* 字段 4：分                      */
+#define APP_UI_TF_COUNT 5U /* 字段总数                         */
+
 /* 当前界面层级 */
 typedef enum
 {
@@ -76,6 +83,8 @@ typedef enum
 
 typedef struct
 {
+        const BtTime_t* time;             /* 当前时间结构指针 */
+        uint8_t time_valid;               /* 1 = 时间有效   */
         const MPU6050_Data* sensor;       /* 最近一帧传感器数据指针   */
         uint8_t sensor_valid;             /* 1 = 传感器数据有效  */
         uint32_t steps;                   /* 累计步数  */

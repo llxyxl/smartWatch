@@ -1,10 +1,11 @@
 #include "view.h"
 
-// TODO 各个视图函数等待实现
+// TODO DEBUG视图函数等待实现
 
 extern uint8_t s_item_cur;
 extern uint8_t alarm_edit_hour;
 extern uint8_t alarm_edit_min;
+extern BtTime_t time_edit;
 
 /**
  * @brief  ATTITUDE 页：pitch / roll / yaw（度）
@@ -39,16 +40,116 @@ void view_attitude(const AppUiModel_t* m)
  */
 void view_time_now(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "TIME NOW");
+
+        switch (BtApp_GetTimeSource())
+        {
+                case BT_APP_TIME_SRC_FLASH:
+                        ui_line(2U, ((BtApp_GetTimeOrigin() & TIME_STORE_FLAG_BROWNOUT) != 0U)
+                                        ? "SRC FLASH PVD"
+                                        : "SRC FLASH");
+                        break;
+                case BT_APP_TIME_SRC_PRESET:
+                        ui_line(2U, "SRC PRESET");
+                        break;
+                case BT_APP_TIME_SRC_HOST:
+                        ui_line(2U, "SRC HOST");
+                        break;
+                default:
+                        ui_line(2U, "");
+                        break;
+        }
+        {
+                /* 累计保存时间条数 */
+                uint32_t saves = 0U;
+                /* 累计擦页次数 */
+                uint32_t erases = 0U;
+                /* 最新记录距现在的秒数 */
+                uint32_t age = 0U;
+
+                if (BtApp_GetStoreInfo(&saves, &erases, &age) != 0U)
+                {
+                        unsigned long n = (unsigned long)(saves % 1000U);
+
+                        if (age < 60U)
+                        {
+                                snprintf(buf, sizeof(buf), "SAV %lu  AGE %lus",
+                                         n, (unsigned long)age);
+                        }
+                        else if (age < 3600U)
+                        {
+                                snprintf(buf, sizeof(buf), "SAV %lu  AGE %lum",
+                                         n, (unsigned long)(age / 60U));
+                        }
+                        else
+                        {
+                                snprintf(buf, sizeof(buf), "SAV %lu  AGE %luh",
+                                         n, (unsigned long)(age / 3600U));
+                        }
+                }
+                else
+                {
+                        snprintf(buf, sizeof(buf), "STORE EMPTY (NO SYNC)");
+                }
+
+                ui_line(4U, buf);
+        }
+
+        if ((m->time != NULL) && (m->time_valid != 0U))
+        {
+                snprintf(buf, sizeof(buf), "%02u:%02u:%02u",
+                         (unsigned int)m->time->hour,
+                         (unsigned int)m->time->min,
+                         (unsigned int)m->time->sec);
+                ui_line(1U, buf);
+
+                snprintf(buf, sizeof(buf), "%04u-%02u-%02u",
+                         (unsigned int)(2000U + (unsigned int)m->time->year),
+                         (unsigned int)m->time->mon,
+                         (unsigned int)m->time->day);
+                ui_line(3U, buf);
+
+                ui_line(5U, "NO RTC (BY DESIGN)");
+        }
+        else
+        {
+                ui_line(1U, "TIME NOT SYNCED");
+                ui_line(3U, "WAIT HOST 0x01");
+                ui_line(5U, "USE 1.TIME>TIME SET");
+        }
 }
+
 
 /**
  * @brief  DATE 页：年月日 + 星期
  */
 void view_time_date(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[40];
 
+        ui_line(0U, "DATE");
+
+        if ((m->time != NULL) && (m->time_valid != 0U))
+        {
+                snprintf(buf, sizeof(buf), "%04u-%02u-%02u",
+                         (unsigned int)(2000U + (unsigned int)m->time->year),
+                         (unsigned int)m->time->mon,
+                         (unsigned int)m->time->day);
+                ui_line(1U, buf);
+        }
+        else
+        {
+                ui_line(1U, "---- -- --");
+        }
+
+        ui_line(3U, "");
+        ui_line(5U, "");
 }
+
 
 /**
  * @brief  STEPS 页：计步统计
@@ -203,12 +304,43 @@ void view_sport_kcal(const AppUiModel_t* m)
 
 
 /**
- * @brief  TIME SET 页：年/月/日/时/分 5 个字段 + 光标
+ * @brief  TIME SET 页：年/月/日/时/分 5 个字段 + 光标，确认后 BtApp_SetTime()
  */
 void view_time_edit(void)
 {
+        /* 提示行缓冲 */
+        char buf[40];
+        /* 年字段文本 */
+        char f0[5];
+        /* 月字段文本 */
+        char f1[5];
+        /* 日字段文本 */
+        char f2[5];
+        /* 时字段文本 */
+        char f3[5];
+        /* 分字段文本 */
+        char f4[5];
+        /* 光标所在字段 */
+        uint8_t cur = s_item_cur;
 
+        ui_line(0U, "TIME SET");
+
+        ui_field_text(f0, cur, APP_UI_TF_YEAR, (unsigned int)time_edit.year);
+        ui_field_text(f1, cur, APP_UI_TF_MON, (unsigned int)time_edit.mon);
+        ui_field_text(f2, cur, APP_UI_TF_DAY, (unsigned int)time_edit.day);
+        snprintf(buf, sizeof(buf), "%s-%s-%s", f0, f1, f2);
+        ui_line(1U, buf);
+
+        ui_field_text(f3, cur, APP_UI_TF_HOUR, (unsigned int)time_edit.hour);
+        ui_field_text(f4, cur, APP_UI_TF_MIN, (unsigned int)time_edit.min);
+        snprintf(buf, sizeof(buf), "%s:%s", f3, f4);
+        ui_line(3U, buf);
+
+        snprintf(buf, sizeof(buf), "FIELD %u/%u", (unsigned int)(cur + 1U),
+                 (unsigned int)APP_UI_TF_COUNT);
+        ui_line(5U, buf);
 }
+
 
 /**
  * @brief  ALARM SET 页：时 / 分 两个字段 + 光标，短按到最后一格才提交

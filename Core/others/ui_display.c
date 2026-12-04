@@ -4,9 +4,12 @@
 
 extern uint8_t alarm_edit_hour;
 extern uint8_t alarm_edit_min;
-extern uint8_t alarm_until;
+extern uint32_t alarm_until;
 extern uint8_t beep_on;
-extern uint8_t beep_next_ms;
+extern uint32_t beep_next_ms;
+
+/* 时间设置页的编辑缓冲（按确认后一次性提交） */
+BtTime_t time_edit;
 
 /* 当前菜单层级：ROOT 一级 / SUB 二级 / ITEM 具体页面 */
 static AppUiLevel_t s_level = APP_UI_LEVEL_ROOT;
@@ -328,15 +331,65 @@ void ui_view(const AppUiModel_t* m)
 }
 
 /**
+ * @brief  亮度档 -> 面板对比度寄存器(0x81)的值
+ */
+static uint8_t ui_bright_value(uint8_t level)
+{
+        /* 档位表：越靠后越亮 */
+        static const uint8_t tab[APP_UI_BRIGHT_LEVELS] = {0x2F, 0x6F, 0x9F, 0xCF};
+
+        /* 如果越界，那么就赋为最大亮度 */
+        if (level >= APP_UI_BRIGHT_LEVELS)
+        {
+                level = (uint8_t)(APP_UI_BRIGHT_LEVELS - 1U);
+        }
+
+        return tab[level];
+}
+
+/**
  * @brief  渲染入口
  * @param  m 一帧所需的全部数据
  */
 void app_ui_render(const AppUiModel_t* m)
 {
+        uint32_t now = HAL_GetTick();
+        /* 闹钟横幅文本 */
+        char banner[24];
+
+        if (s_bright_dirty != 0U)
+        {
+                s_bright_dirty = 0U;
+                ssd1306_SetContrast(ui_bright_value(s_bright_level));
+        }
+
         if (m != NULL)
         {
                 ui_view(m);
         }
+
+        if ((BtApp_GetAlarmActive() != 0U) ||
+            ((alarm_until != 0U) && ((int32_t)(now - alarm_until) < 0)))
+        {
+                if ((m != NULL) && (m->alarm_set != 0U))
+                {
+                        snprintf(banner, sizeof(banner), "** ALARM %02u:%02u **",
+                                 (unsigned int)m->alarm_hour,
+                                 (unsigned int)m->alarm_min);
+                }
+                else
+                {
+                        snprintf(banner, sizeof(banner), "** ALARM **");
+                }
+                ui_line(7U, banner);
+                /* 出声交给 taskDisplay 里的 app_alarm_beep_tick()，渲染函数不再阻塞 */
+        }
+        else
+        {
+                alarm_until = 0U;
+                ui_line(7U, "");
+        }
+        // TODO DEBUG页
         ssd1306_UpdateScreen();
 }
 
@@ -390,7 +443,12 @@ static void ui_item_begin(const AppUiItem_t* it)
 
         if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_TIME_EDIT))
         {
-                // TODO 通过编码器进行时间编辑
+                if (BtApp_GetTime(&time_edit) == 0U)
+                {
+                        memset(&time_edit, 0, sizeof(time_edit));
+                        time_edit.mon = 1U;
+                        time_edit.day = 1U;
+                }
         }
         else if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_ALARM_EDIT))
         {
@@ -414,11 +472,161 @@ static void ui_item_begin(const AppUiItem_t* it)
         }
         else if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_BRIGHTNESS))
         {
-                // TODO 通过编码器设置亮度
+                s_item_cur     = s_bright_level;
+                s_bright_saved = s_bright_level;
         }
 
         s_level = APP_UI_LEVEL_ITEM;
 }
+
+/**
+ * @brief  写时间编辑里第 f 个字段（超范围会自动回绕）
+ */
+static void ui_time_field_set(uint8_t f, uint32_t v)
+{
+        switch (f)
+        {
+                case APP_UI_TF_YEAR:
+                        time_edit.year = (uint8_t)v;
+                        break;
+                case APP_UI_TF_MON:
+                        time_edit.mon = (uint8_t)v;
+                        break;
+                case APP_UI_TF_DAY:
+                        time_edit.day = (uint8_t)v;
+                        break;
+                case APP_UI_TF_HOUR:
+                        time_edit.hour = (uint8_t)v;
+                        break;
+                case APP_UI_TF_MIN:
+                        time_edit.min = (uint8_t)v;
+                        break;
+                default:
+                        break;
+        }
+}
+
+/**
+ * @brief  取时间编辑里第 f 个字段的当前值
+ */
+static uint32_t ui_time_field_get(uint8_t f)
+{
+        switch (f)
+        {
+                case APP_UI_TF_YEAR:
+                        return (uint32_t)time_edit.year;
+                case APP_UI_TF_MON:
+                        return (uint32_t)time_edit.mon;
+                case APP_UI_TF_DAY:
+                        return (uint32_t)time_edit.day;
+                case APP_UI_TF_HOUR:
+                        return (uint32_t)time_edit.hour;
+                case APP_UI_TF_MIN:
+                        return (uint32_t)time_edit.min;
+                default:
+                        return 0U;
+        }
+}
+
+/**
+ * @brief  是否闰年
+ */
+static uint8_t ui_is_leap(uint32_t year)
+{
+        if (((year % 4U) == 0U) && ((year % 100U) != 0U))
+        {
+                return 1U;
+        }
+
+        return ((year % 400U) == 0U) ? 1U : 0U;
+}
+
+/**
+ * @brief  某年某月的天数
+ */
+static uint8_t ui_days_in_month(uint32_t year, uint8_t mon)
+{
+        /* 每月天数，下标 1..12；2 月由闰年判断修正 */
+        static const uint8_t d[13] = {0U, 31U, 28U, 31U, 30U, 31U, 30U, 31U, 31U, 30U, 31U, 30U, 31U};
+
+        if ((mon < 1U) || (mon > 12U))
+        {
+                return 31U;
+        }
+
+        if ((mon == 2U) && (ui_is_leap(year) != 0U))
+        {
+                return 29U;
+        }
+
+        return d[mon];
+}
+
+
+/**
+ * @brief  第 f 个字段的上限
+ */
+static uint32_t ui_time_field_max(uint8_t f)
+{
+        switch (f)
+        {
+                case APP_UI_TF_YEAR:
+                        return 99U;
+                case APP_UI_TF_MON:
+                        return 12U;
+                case APP_UI_TF_DAY:
+                        return (uint32_t)ui_days_in_month(2000U + (uint32_t)time_edit.year,
+                                                          time_edit.mon);
+                case APP_UI_TF_HOUR:
+                        return 23U;
+                default:
+                        return 59U;
+        }
+}
+
+
+/**
+ * @brief  编码器转动时加减第 f 个字段
+ */
+static void ui_time_field_step(uint8_t f, int32_t delta)
+{
+        uint32_t v  = ui_time_field_get(f);
+        uint32_t lo = (f == APP_UI_TF_YEAR) ? 0U : (((f == APP_UI_TF_MON) || (f == APP_UI_TF_DAY)) ? 1U : 0U);
+        uint32_t hi = ui_time_field_max(f);
+        int32_t nv  = (int32_t)v + delta;
+
+        if (nv < (int32_t)lo)
+        {
+                nv = (int32_t)lo;
+        }
+        if (nv > (int32_t)hi)
+        {
+                nv = (int32_t)hi;
+        }
+        ui_time_field_set(f, (uint32_t)nv);
+
+        if ((f == APP_UI_TF_YEAR) || (f == APP_UI_TF_MON))
+        {
+                uint8_t dmax = ui_days_in_month(2000U + (uint32_t)time_edit.year, time_edit.mon);
+
+                if (time_edit.day > dmax)
+                {
+                        time_edit.day = dmax;
+                }
+        }
+}
+
+/**
+ * @brief  恢复出厂：清亮度档、计步、时间存储、上传开关等运行状态
+ */
+static void ui_do_factory_reset(void)
+{
+        app_steps_set(0U);
+        BtApp_SetUpload(1U);
+        s_bright_level = APP_UI_BRIGHT_DEFAULT;
+        s_bright_dirty = 1U;
+}
+
 
 /**
  * @brief  信息/编辑页处理一次输入，返回状态机要执行的动作
@@ -466,7 +674,7 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                 {
                         if (s_item_cur != 0U)
                         {
-                                // TODO 恢复出厂设置
+                                ui_do_factory_reset();
                         }
                         s_level = APP_UI_LEVEL_SUB;
                 }
@@ -479,7 +687,29 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
 
         if (it->view == APP_UI_VIEW_TIME_EDIT)
         {
-                // TODO 时间编辑
+                if (msg->delta != 0)
+                {
+                        ui_time_field_step((uint8_t)s_item_cur, (int32_t)msg->delta);
+                }
+                if (msg->button == BTN_SHORT)
+                {
+                        if ((s_item_cur + 1U) >= APP_UI_TF_COUNT)
+                        {
+                                time_edit.sec      = 0U;
+                                time_edit.week     = 0U;
+                                time_edit.reserved = 0U;
+                                BtApp_SetTime(&time_edit);
+                                s_level = APP_UI_LEVEL_SUB;
+                        }
+                        else
+                        {
+                                s_item_cur = (uint8_t)(s_item_cur + 1U);
+                        }
+                }
+                if (msg->button == BTN_LONG)
+                {
+                        s_level = APP_UI_LEVEL_SUB;
+                }
                 return APP_UI_ACT_NONE;
         }
         if (it->view == APP_UI_VIEW_ALARM_EDIT)
@@ -631,6 +861,10 @@ void app_ui_init(void)
         beep_on         = 0U;
         beep_next_ms    = 0U;
         // TODO 后续加入debug页的初始化
+        /* 蜂鸣器 PB1：低电平响，上电先给高电平，避免一开机就长鸣 */
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, GPIO_PIN_SET);
+
+        memset(&time_edit, 0, sizeof(time_edit));
 }
 
 /**

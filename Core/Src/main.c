@@ -33,6 +33,7 @@
 #include "bluetooth.h"
 #include "ui_display.h"
 #include "step.h"
+#include "time_store.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -111,6 +112,9 @@ int main(void)
         
         MPU6050_CalibrateGyro();
         app_steps_init();
+        TimeStore_SnapResetFlags();
+        TimeStore_time_boot();
+        TimeStore_brownout_init();          
 
   /* USER CODE END 2 */
 

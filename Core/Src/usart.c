@@ -238,6 +238,42 @@ static void rx_drain(uint16_t pos, uint8_t isr, BaseType_t* woken)
         s_pos = end;
 }
 
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t Size)
+{
+        BaseType_t woken = pdFALSE;
+
+        if (huart->Instance != USART1)
+        {
+                return;
+        }
+
+        rx_drain(Size, 1U, &woken);
+
+        portYIELD_FROM_ISR(woken);
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart)
+{
+        if (huart->Instance != USART1)
+        {
+                return;
+        }
+
+        s_stats.uart_err++;
+        s_rearm_req      = 1U;
+        huart->ErrorCode = HAL_UART_ERROR_NONE;
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef* huart)
+{
+        if (huart->Instance != USART1)
+        {
+                return;
+        }
+
+        osSemaphoreRelease(semUartTxDoneHandle);
+}
+
 void bsp_uart_init(void)
 {
         s_pos                 = 0U;

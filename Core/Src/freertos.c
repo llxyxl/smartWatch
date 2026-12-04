@@ -124,10 +124,20 @@ osMessageQueueId_t queueBtCmdHandle;
 const osMessageQueueAttr_t queueBtCmd_attributes = {
   .name = "queueBtCmd"
 };
+/* Definitions for queueTimeUpdate */
+osMessageQueueId_t queueTimeUpdateHandle;
+const osMessageQueueAttr_t queueTimeUpdate_attributes = {
+  .name = "queueTimeUpdate"
+};
 /* Definitions for swTimerBtUpload */
 osTimerId_t swTimerBtUploadHandle;
 const osTimerAttr_t swTimerBtUpload_attributes = {
   .name = "swTimerBtUpload"
+};
+/* Definitions for swTimerHousekeeping */
+osTimerId_t swTimerHousekeepingHandle;
+const osTimerAttr_t swTimerHousekeeping_attributes = {
+  .name = "swTimerHousekeeping"
 };
 /* Definitions for mutexI2C */
 osMutexId_t mutexI2CHandle;
@@ -158,6 +168,7 @@ void vtask_Menu(void *argument);
 void vtask_Display(void *argument);
 void vtask_Monitor(void *argument);
 void TimerBtUpload_Callback(void *argument);
+void swTimerHousekeeping_callback(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -219,7 +230,12 @@ void MX_FREERTOS_Init(void) {
   /* creation of swTimerBtUpload */
   swTimerBtUploadHandle = osTimerNew(TimerBtUpload_Callback, osTimerPeriodic, NULL, &swTimerBtUpload_attributes);
 
+  /* creation of swTimerHousekeeping */
+  swTimerHousekeepingHandle = osTimerNew(swTimerHousekeeping_callback, osTimerPeriodic, NULL, &swTimerHousekeeping_attributes);
+
   /* USER CODE BEGIN RTOS_TIMERS */
+        osTimerStart(swTimerBtUploadHandle, APP_TICK_PERIOD_MS);
+        osTimerStart(swTimerHousekeepingHandle, APP_HOUSEKEEPING_MS);
   /* start timers, add new ones, ... */
   /* USER CODE END RTOS_TIMERS */
 
@@ -235,6 +251,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of queueBtCmd */
   queueBtCmdHandle = osMessageQueueNew (16, 32, &queueBtCmd_attributes);
+
+  /* creation of queueTimeUpdate */
+  queueTimeUpdateHandle = osMessageQueueNew (1, 8, &queueTimeUpdate_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -322,6 +341,8 @@ void vtask_Sensor(void *argument)
                         xQueueOverwrite(queueSensorDataHandle, &data);
                 }
 
+                osEventFlagsSet(evtSystemFlagsHandle, EVT_ALIVE_SENSOR);
+
                 vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(20));
         }
   /* USER CODE END vtask_Sensor */
@@ -341,6 +362,8 @@ void vtask_BtRx(void *argument)
         for (;;)
         {
                 Bluetooth_ProcessReceived();
+
+                osEventFlagsSet(evtSystemFlagsHandle, EVT_ALIVE_BTRX);
         }
   /* USER CODE END vtask_BtRx */
 }
@@ -378,6 +401,7 @@ void vtask_BtTx(void *argument)
                                   break;
                           }
                   }
+                  osEventFlagsSet(evtSystemFlagsHandle, EVT_ALIVE_BTTX);
           }
   /* USER CODE END vtask_BtTx */
 }
@@ -409,6 +433,7 @@ void vtask_Menu(void *argument)
                         osMessageQueuePut(queueMenuMsgHandle, &msg, 0U, 0U);
                         osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
                 }
+                osEventFlagsSet(evtSystemFlagsHandle, EVT_ALIVE_MENU);
         }
   /* USER CODE END vtask_Menu */
 }
@@ -435,6 +460,12 @@ void vtask_Display(void *argument)
         /* 1 = 已经拿到过有效传感器数据 */
         uint8_t sensor_valid = 0U;
         memset(&sensor, 0, sizeof(sensor));
+        /* 1 = 已经拿到过有效时间 */
+        uint8_t time_valid = 0U;
+        /* 时间快照，年月日等 */
+        BtTime_t time_keep;
+        /* 计步快照 */
+        AppStepsInfo_t steps_info;
 
         for (;;)
         {
@@ -475,20 +506,32 @@ void vtask_Display(void *argument)
                 /* 闹钟振铃节拍：响一下停一下 */
                 app_alarm_beep_tick((uint32_t)HAL_GetTick());
 
+                time_valid = BtApp_GetTime(&time_keep);
                 if (xQueuePeek(queueSensorDataHandle, &sensor, 0) == pdTRUE)
                 {
                         sensor_valid = 1U;
                 }
 
+                model.time         = &time_keep;
+                model.time_valid   = time_valid;
                 model.sensor       = &sensor;
                 model.sensor_valid = sensor_valid;
+                model.steps        = app_steps_get();
+                model.still        = app_steps_is_still();
+                model.upload_on    = BtApp_GetUpload();
+                model.link_ok      = BtApp_LinkOk((uint32_t)HAL_GetTick());
                 model.alarm_set    = BtApp_GetAlarm(&model.alarm_hour, &model.alarm_min);
+                model.uptime_s     = (uint32_t)HAL_GetTick() / 1000U;
+
+                app_steps_info(&steps_info);
+                model.steps_info = &steps_info;
 
                 if (bsp_i2c_lock(100U) != 0U)
                 {
                         app_ui_render(&model);
                         bsp_i2c_unlock();
                 }
+                osEventFlagsSet(evtSystemFlagsHandle, EVT_ALIVE_DISPLAY);
         }
   /* USER CODE END vtask_Display */
 }
@@ -504,14 +547,24 @@ void vtask_Monitor(void *argument)
 {
   /* USER CODE BEGIN vtask_Monitor */
   /* Infinite loop */
+        /* 1 = 5 个任务心跳位都齐 */
+        uint8_t all_alive;
         /* 上次唤醒时刻 */
         TickType_t xLastWakeTime = xTaskGetTickCount();
         for(;;)
         {
+                osEventFlagsWait(evtSystemFlagsHandle, EVT_HOUSEKEEPING,
+                                 osFlagsWaitAny, pdMS_TO_TICKS(1500));
+                osEventFlagsClear(evtSystemFlagsHandle, EVT_HOUSEKEEPING);
                 if (BtApp_OnHousekeeping() != 0U)
                 {
                         osEventFlagsSet(evtSystemFlagsHandle, EVT_ALARM_HIT);
                 }
+                uint32_t flags = osEventFlagsGet(evtSystemFlagsHandle);
+                if ((uint16_t)(flags & EVT_ALIVE_ALL)==EVT_ALIVE_ALL)
+                        all_alive = 1;
+                // TODO 存活判断后的行为
+                all_alive = 0;
                 vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(1000));
         }
   /* USER CODE END vtask_Monitor */
@@ -523,6 +576,14 @@ void TimerBtUpload_Callback(void *argument)
   /* USER CODE BEGIN TimerBtUpload_Callback */
         osEventFlagsSet(evtSystemFlagsHandle, EVT_UPLOAD_TICK);
   /* USER CODE END TimerBtUpload_Callback */
+}
+
+/* swTimerHousekeeping_callback function */
+void swTimerHousekeeping_callback(void *argument)
+{
+  /* USER CODE BEGIN swTimerHousekeeping_callback */
+        osEventFlagsSet(evtSystemFlagsHandle, EVT_HOUSEKEEPING);
+  /* USER CODE END swTimerHousekeeping_callback */
 }
 
 /* Private application code --------------------------------------------------*/

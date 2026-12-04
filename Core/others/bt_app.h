@@ -6,6 +6,12 @@
 #include "usart.h"
 #include "step.h"
 #include "alarm.h"
+#include "time_store.h"
+
+#define BT_APP_TIME_SRC_NONE 0U   /* 还没有基准                          */
+#define BT_APP_TIME_SRC_HOST 1U   /* 主机 0x01 对时 / 板上 TIME SET 设的  */
+#define BT_APP_TIME_SRC_FLASH 2U  /* 掉电复位后从 Flash 恢复的            */
+#define BT_APP_TIME_SRC_PRESET 3U /* 复位后从预设时间点起步的             */
 
 #define BT_APP_TEXT_PERIOD_MS 4500U /* 文本发送周期：4.5 s                */
 #define BT_APP_TEXT_LINE_MAX 48U    /* 单行文本缓冲（含结尾 '\0'）       */
@@ -22,6 +28,13 @@
 #define BT_APP_MODE_FRAME 0U        /* 发送格式：16 进制帧（默认）       */
 #define BT_APP_MODE_TEXT 1U         /* 发送格式：人可读文本行            */
 
+#define APP_TIME_PRESET_YEAR 26U /* 年 = 2026 - 2000  */
+#define APP_TIME_PRESET_MON 10U  /* 月               */
+#define APP_TIME_PRESET_DAY 2U   /* 日                */
+#define APP_TIME_PRESET_HOUR 19U /* 时                */
+#define APP_TIME_PRESET_MIN 30U  /* 分                */
+#define APP_TIME_PRESET_SEC 0U   /* 秒                */
+
 /**
  * @brief  业务层统计（一部分来自各服务层，便于 DEBUG 页面统一显示）
  */
@@ -30,11 +43,22 @@ typedef struct
         uint32_t rx_frames;    /* 收到的合法帧数                      */
         uint32_t bad_frames;   /* 长度/字段非法的帧数                 */
         uint32_t unknown_cmds; /* 未知命令号数量                      */
+        uint32_t time_syncs;   /* 对时成功次数                        */
 
         uint32_t upload_on;    /* 上传开关被改成"开"的次数            */
         uint32_t upload_off;   /* 上传开关被改成"关"的次数            */
 
         uint32_t alarm_hits;   /* 闹钟命中次数                        */
+
+        uint32_t time_saves;     /* 本次上电累计写入 Flash 的记录条数 */
+        uint32_t time_erases;    /* 本次上电累计擦页次数              */
+        uint32_t time_save_errs; /* 物理层写失败次数                  */
+        uint32_t time_bad;       /* 开机扫描时判废的记录条数          */
+        uint32_t time_restores;  /* 掉电复位后从 Flash 恢复成功的次数 */
+        uint32_t time_presets;   /* 用预设时间起步的次数              */
+
+        uint32_t time_brownouts;      /* PVD 中断次数：电压跌破阈值的次数 */
+        uint32_t time_brownout_saves; /* 其中确实新增了一条记录的次数      */
 
         uint32_t sensor_sent;  /* 已上传的传感器帧数                  */
         uint32_t step_sent;    /* 已上报的步数帧数                    */
@@ -57,6 +81,8 @@ void BtApp_SendStepFrame(uint32_t steps);
 void BtApp_SendStatus(void);
 
 uint8_t BtApp_GetTime(BtTime_t* t);
+
+uint8_t BtApp_SetTime(const BtTime_t* t);
 
 uint8_t BtApp_GetRemoteData(MPU6050_Data* out);
 
@@ -83,5 +109,19 @@ void BtApp_SetTextMode(uint8_t mode);
 uint8_t BtApp_GetTextMode(void);
 
 uint8_t BtApp_OnHousekeeping(void);
+
+uint8_t BtApp_GetEpochNow(uint32_t* epoch_now);
+
+uint8_t BtApp_GetAlarmActive(void);
+
+uint8_t BtApp_GetTimeSource(void);
+
+uint8_t BtApp_GetTimeOrigin(void);
+
+uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s);
+
+void BtApp_OnBrownout(void);
+
+uint8_t BtApp_BootTime(uint8_t power_on_reset);
 
 #endif

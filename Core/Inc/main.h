@@ -37,10 +37,24 @@ extern "C" {
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
 #define EVT_UPLOAD_TICK (1UL << 0)  /* 上传节拍 */
+#define EVT_HOUSEKEEPING (1UL << 1) /* 心跳 */
 
 #define EVT_DISPLAY_DIRTY (1UL << 2) /* 界面需要重绘 */
 #define EVT_ALARM_HIT (1UL << 3)     /* 闹钟到达 */
 
+/* 各项事件位 */
+#define EVT_ALIVE_SENSOR (1UL << 8)  /* taskSensor  */
+#define EVT_ALIVE_DISPLAY (1UL << 9) /* taskDisplay */
+#define EVT_ALIVE_MENU (1UL << 10)   /* taskMenu    */
+#define EVT_ALIVE_BTRX (1UL << 11)   /* taskBtRx    */
+#define EVT_ALIVE_BTTX (1UL << 12)   /* taskBtTx    */
+
+#define EVT_ALIVE_ALL (EVT_ALIVE_SENSOR | EVT_ALIVE_DISPLAY | \
+                       EVT_ALIVE_MENU | EVT_ALIVE_BTRX | EVT_ALIVE_BTTX) /* 所有事件位 */
+
+
+#define APP_TICK_PERIOD_MS 100U   /* swTimerBtUpload     */
+#define APP_HOUSEKEEPING_MS 1000U /* swTimerHousekeeping */
 /**
  * @brief  直接设定累计步数
  */

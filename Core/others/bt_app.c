@@ -2,6 +2,23 @@
 
 extern osMessageQueueId_t queueSensorDataHandle; /* 传感器数据队列：taskSensor 到 taskBtTx 上传用       */
 extern osMessageQueueId_t queueBtCmdHandle;      /* 下行命令队列：解析出合法帧后入队，业务任务取走处理 */
+extern osMessageQueueId_t queueTimeUpdateHandle; /* 对时消息队列：对时成功后投递（时钟/显示任务消费）  */
+extern osEventFlagsId_t evtSystemFlagsHandle;    /* 系统事件标志组：EVT_UPLOAD_TICK / EVT_HOUSEKEEPING 等 */
+
+extern uint8_t alarm_active;
+
+/* 时钟：epoch = 自 2000-01-01 00:00:00 起的秒数 */
+static volatile uint32_t s_epoch_base  = 0U; /* 基准时刻（epoch 秒） */
+static volatile uint32_t s_base_tick   = 0U; /* 记下基准时的 HAL_GetTick()，用于外推当前时间  */
+static volatile uint8_t s_time_synced  = 0U; /* 1 = 已对过时             */
+static volatile uint8_t s_time_pending = 0U; /* 对时请求（中断外只由任务写） */
+
+static volatile uint8_t s_time_src     = BT_APP_TIME_SRC_NONE; /* 时间来源 */
+static volatile uint8_t s_save_pending = 0U;                   /* 待保存到flash标记 */
+
+static volatile uint8_t s_store_busy       = 0U; /* 1 = 正在写 Flash（PVD 中断据此不重入）  */
+static volatile uint8_t s_brownout_pending = 0U; /* 1 = 掉电请求顺延到下一拍心跳写一条      */
+
 
 /* 最后收到的传感器值（用于上传组帧；只被 taskBtTx 使用） */
 static MPU6050_Data s_last_sensor;       /* 最近一次本地采样的传感器值             */
@@ -255,10 +272,78 @@ static void text_periodic(void)
         BtApp_SendTextNow();
 }
 
-// TODO 用来上传步数和温度
+/**
+ * @brief  把温度写成文本："24.5" / "-3.2"
+ * @param  dst  目标缓冲
+ * @param  cap  缓冲大小
+ * @param  temp 摄氏温度
+ */
+static void text_fmt_temp(char* dst, size_t cap, float temp)
+{
+        int32_t t10;
+        uint32_t a;
+
+        if ((temp != temp) || (temp < -100.0f) || (temp > 150.0f))
+        {
+                snprintf(dst, cap, "--.-"); /* 数据无效：占位 */
+                return;
+        }
+
+        t10 = (int32_t)((temp * 10.0f) + ((temp >= 0.0f) ? 0.5f : -0.5f));
+        /* 取绝对值，防止负数溢出 */
+        a = (t10 < 0) ? (uint32_t)(-t10) : (uint32_t)t10;
+
+        snprintf(dst, cap, "%s%lu.%lu",
+                 (t10 < 0) ? "-" : "",
+                 (unsigned long)(a / 10U), (unsigned long)(a % 10U));
+}
+
+
+/**
+ * @brief  组一行人可读数据："TEMP 24.5C STEPS 1234"
+ * @param  dst 目标缓冲
+ * @param  cap 缓冲大小
+ * @retval 写入的字节数（含 CRLF），0 = 温度和步数都被上位机关掉了，不发
+ */
 static uint8_t text_make_line(char* dst, size_t cap)
 {
-        return 1U;
+        char body[BT_APP_TEXT_LINE_MAX - 4U];
+        char tbuf[12];
+        size_t n = 0U;
+
+        body[0] = '\0';
+
+        if (s_text_temp != 0U)
+        {
+                if (s_last_sensor_valid != 0U)
+                {
+                        text_fmt_temp(tbuf, sizeof(tbuf), s_last_sensor.temp);
+                }
+                else
+                {
+                        snprintf(tbuf, sizeof(tbuf), "--.-"); /* 还没采到 */
+                }
+
+                snprintf(&body[n], sizeof(body) - n, "TEMP %sC", tbuf);
+                n = strlen(body);
+        }
+
+        if (s_text_steps != 0U)
+        {
+                snprintf(&body[n], sizeof(body) - n, "%sSTEPS %lu",
+                         (n != 0U) ? " " : "",
+                         (unsigned long)app_steps_get());
+                n = strlen(body);
+        }
+
+        if (n == 0U)
+        {
+                return 0U;
+        }
+
+        snprintf(dst, cap, "%s\r\n", body);
+
+        return (uint8_t)(n + 2U);
 }
 
 /**
@@ -276,6 +361,91 @@ static void unpack_sensor(const uint8_t* p, MPU6050_Data* d)
         d->pitch   = (float)bt_proto_get_i16be(&p[14]) / 100.0f;
         d->yaw     = (float)bt_proto_get_i16be(&p[16]) / 100.0f;
         d->temp    = (float)bt_proto_get_i16be(&p[18]) / 100.0f;
+}
+
+/**
+ * @brief  是否闰年（2000 年起的年份编号）
+ */
+static uint8_t is_leap(uint32_t year)
+{
+        if ((year % 400U) == 0U)
+        {
+                return 1U;
+        }
+        if ((year % 100U) == 0U)
+        {
+                return 0U;
+        }
+        return ((year % 4U) == 0U) ? 1U : 0U;
+}
+
+/**
+ * @brief  某年某月的天数
+ */
+static uint32_t days_in_month(uint32_t year, uint32_t month)
+{
+        static const uint8_t dim[12] = {31U, 28U, 31U, 30U, 31U, 30U,
+                                        31U, 31U, 30U, 31U, 30U, 31U};
+
+        if ((month < 1U) || (month > 12U))
+        {
+                return 0U;
+        }
+
+        if ((month == 2U) && (is_leap(year) != 0U))
+        {
+                return 29U;
+        }
+
+        return (uint32_t)dim[month - 1U];
+}
+
+/**
+ * @brief  时间字段范围检查（月/日/时/分/秒 + 当月实际天数）
+ * @retval 1 = 合法，可以交给 epoch_from_time() 换算
+ */
+static uint8_t time_is_valid(const BtTime_t* t)
+{
+        if ((t->mon < 1U) || (t->mon > 12U) || (t->day < 1U) || (t->day > 31U) ||
+            (t->hour > 23U) || (t->min > 59U) || (t->sec > 59U))
+        {
+                return 0U;
+        }
+        if (t->day > days_in_month((uint32_t)2000U + t->year, t->mon))
+        {
+                return 0U;
+        }
+
+        return 1U;
+}
+
+/**
+ * @brief  BtTime_t -> epoch 秒（自 2000-01-01 起）
+ * @retval 自 2000-01-01 00:00:00 起的秒数；字段非法时返回 0
+ */
+static uint32_t epoch_from_time(const BtTime_t* t)
+{
+        uint32_t year;
+        uint32_t month;
+        uint32_t days = 0U;
+
+        if (time_is_valid(t) == 0U)
+        {
+                return 0U;
+        }
+
+        for (year = 2000U; year < (2000U + (uint32_t)t->year); year++)
+        {
+                days += (is_leap(year) != 0U) ? 366U : 365U;
+        }
+        for (month = 1U; month < t->mon; month++)
+        {
+                days += days_in_month((uint32_t)2000U + t->year, month);
+        }
+        days += (uint32_t)(t->day - 1U);
+
+        return (days * 86400U) + ((uint32_t)t->hour * 3600U) +
+               ((uint32_t)t->min * 60U) + (uint32_t)t->sec;
 }
 
 /* 业务层初始化 */
@@ -302,7 +472,49 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
         switch (cmd)
         {
                 case CMD_SYNC_TIME: /* 0x01 设置时间：6 字节 */
-                        // TODO 蓝牙设置时间
+                        if ((data != NULL) && (len >= 6U))
+                        {
+                                BtTime_t t;
+                                uint32_t epoch;
+
+                                t.year     = data[0];
+                                t.mon      = data[1];
+                                t.day      = data[2];
+                                t.hour     = data[3];
+                                t.min      = data[4];
+                                t.sec      = data[5];
+                                t.week     = 0U;
+                                t.reserved = 0U;
+
+                                if (time_is_valid(&t) != 0U)
+                                {
+                                        epoch = epoch_from_time(&t);
+
+                                        taskENTER_CRITICAL();
+                                        s_epoch_base   = epoch;
+                                        s_base_tick    = HAL_GetTick();
+                                        s_time_synced  = 1U;
+                                        s_time_src     = BT_APP_TIME_SRC_HOST;
+                                        s_save_pending = 1U;
+                                        taskEXIT_CRITICAL();
+
+                                        s_stats.time_syncs++;
+                                        osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
+
+                                        /* 把"刚对好的时间"投给显示任务：
+                                   queueTimeUpdate（1 x 8 字节）专门为此配置，
+                                   显示侧收到它就认为时间已经可用 */
+                                        osMessageQueuePut(queueTimeUpdateHandle, &t, 0U, 0U);
+                                }
+                                else
+                                {
+                                        s_stats.bad_frames++; /* 月/日/时/分/秒越界 */
+                                }
+                        }
+                        else
+                        {
+                                s_stats.bad_frames++;
+                        }
                         break;
 
                 case CMD_STEP_DATA: /* 0x02 步数 */
@@ -494,10 +706,139 @@ void BtApp_SendStatus(void)
         bt_proto_send(CMD_DEV_STATUS, st, 4U);
 }
 
+/**
+ * @brief  epoch 秒 -> BtTime_t
+ */
+static void time_from_epoch(uint32_t epoch, BtTime_t* t)
+{
+        /* 86400 = 24*60*60 */
+        uint32_t days  = epoch / 86400U;
+        uint32_t rem   = epoch % 86400U;
+        uint32_t year  = 2000U;
+        uint32_t month = 1U;
+        uint32_t dim;
+
+        for (;;)
+        {
+                uint32_t ylen = (is_leap(year) != 0U) ? 366U : 365U;
+
+                if (days < ylen)
+                {
+                        break;
+                }
+                days -= ylen;
+                year++;
+                /* 年份特别大 */
+                if ((year - 2000U) > 255U)
+                {
+                        year = 2000U; /* 异常保护：不越界 */
+                        days = 0U;
+                        break;
+                }
+        }
+
+        for (;;)
+        {
+                dim = days_in_month(year, month);
+                if (days < dim)
+                {
+                        break;
+                }
+                days -= dim;
+                month++;
+                if (month > 12U)
+                {
+                        month = 1U;
+                        break;
+                }
+        }
+
+        t->year     = (uint8_t)(year - 2000U);
+        t->mon      = (uint8_t)month;
+        t->day      = (uint8_t)(days + 1U);
+        t->hour     = (uint8_t)(rem / 3600U);
+        t->min      = (uint8_t)((rem % 3600U) / 60U);
+        t->sec      = (uint8_t)(rem % 60U);
+        t->week     = 0U;
+        t->reserved = 0U;
+}
+
+/**
+ * @brief 校验并设置时间（合法才接受）
+ * @retval 1 = 接受，0 = 参数非法
+ */
+uint8_t BtApp_SetTime(const BtTime_t* t)
+{
+        uint32_t epoch;
+
+        if (t == NULL)
+        {
+                return 0U;
+        }
+
+        if (time_is_valid(t) == 0U)
+        {
+                return 0U;
+        }
+
+        epoch = epoch_from_time(t);
+
+        taskENTER_CRITICAL();
+        s_epoch_base   = epoch;
+        s_base_tick    = HAL_GetTick();
+        s_time_synced  = 1U;
+        s_time_src     = BT_APP_TIME_SRC_HOST;
+        s_save_pending = 1U;
+        s_stats.time_syncs++; /* 和 0x01 一起计数：时间一共被设定过几次 */
+        taskEXIT_CRITICAL();
+
+        osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
+
+        return 1U;
+}
+
+/* 此刻是否处于振铃（显示任务据此出声/静音） */
+uint8_t BtApp_GetAlarmActive(void)
+{
+        uint8_t v;
+
+        taskENTER_CRITICAL();
+        v = alarm_active;
+        taskEXIT_CRITICAL();
+
+        return v;
+}
+
+/**
+ * @brief 把当前时间换算成 BtTime_t（年/月/日/时/分/秒）
+ * @retval 1 = 有效，0 = 未校准（结构体清零）
+ */
 uint8_t BtApp_GetTime(BtTime_t* t)
 {
-        // TODO
-        return 0;
+        uint32_t epoch;
+        uint32_t base_tick;
+
+        if (t == NULL)
+        {
+                return 0U;
+        }
+
+        taskENTER_CRITICAL();
+        epoch     = s_epoch_base;
+        base_tick = s_base_tick;
+        if (s_time_synced == 0U)
+        {
+                taskEXIT_CRITICAL();
+                memset(t, 0, sizeof(BtTime_t));
+                return 0U;
+        }
+        taskEXIT_CRITICAL();
+
+        /* 对时之后靠 tick 自己走时，由于无符号所以可以自动处理49.7天的回绕 */
+        epoch += (HAL_GetTick() - base_tick) / 1000U;
+        time_from_epoch(epoch, t);
+
+        return 1U;
 }
 
 /**
@@ -558,7 +899,7 @@ void BtApp_SetUpload(uint8_t enable)
                 s_stats.upload_off++;
         }
 
-        // TODO 通知OLED显示开启UI
+        osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
 }
 
 /* 取上传开关状态：1 = 上传中，0 = 已关闭 */
@@ -693,7 +1034,82 @@ uint8_t BtApp_GetTextMode(void)
 }
 
 /**
-* @brief 每秒处理:闹钟到点判断，TODO 时间写入判断
+ * @brief 取当前 epoch（秒，2000-01-01 起算）
+ * @note 计算原理，用tick数/1000U得到运行秒数+基准秒数
+ * @retval 1 = 有效（*epoch_now 有值），0 = 时钟还没校准
+ */
+uint8_t BtApp_GetEpochNow(uint32_t* epoch_now)
+{
+        /* 临时变量，存放基准秒数 */
+        uint32_t epoch;
+        /* 临时变量，存放基准tick数 */
+        uint32_t base_tick;
+        /* 临时变量，存放是否对过时 */
+        uint8_t synced;
+
+        if (epoch_now == NULL)
+        {
+                return 0U;
+        }
+
+        taskENTER_CRITICAL();
+        synced    = s_time_synced;
+        epoch     = s_epoch_base;
+        base_tick = s_base_tick;
+        taskEXIT_CRITICAL();
+
+        if (synced == 0U)
+        {
+                return 0U;
+        }
+
+        *epoch_now = epoch + ((HAL_GetTick() - base_tick) / 1000U);
+
+        return 1U;
+}
+
+/**
+ * @brief  1 s 心跳里的一次"时间落盘"检查
+ * @note   定时到间隔： 记一条；有 s_save_pending：立刻记一条。
+ *         计数同步进 s_stats，供 DEBUG 5/7 页查看。
+ */
+static void time_persist_tick(void)
+{
+        /* 临时变量，存放状态快照 */
+        TimeStoreInfo_t info;
+        /* 临时变量，当前秒数 */
+        uint32_t epoch_now;
+        /* 临时变量，记录是否强制写入时间 */
+        uint8_t force;
+
+        taskENTER_CRITICAL();
+        force          = s_save_pending;
+        s_save_pending = 0U;
+        /* 掉电请求若因"心跳正在写"被顺延，就在这一拍补上 */
+        force |= s_brownout_pending;
+        s_brownout_pending = 0U;
+        taskEXIT_CRITICAL();
+
+        if (BtApp_GetEpochNow(&epoch_now) == 0U)
+        {
+                return; /* 时钟还没有基准：不写 */
+        }
+
+        /* 这里擦除写入flash，时间可能比较长，所以不能关中断，所以用标志位 */
+        s_store_busy = 1U;
+        TimeStore_Tick(epoch_now, force);
+        s_store_busy = 0U;
+
+        TimeStore_GetInfo(&info);
+
+        s_stats.time_saves     = info.saves;
+        s_stats.time_erases    = info.erases;
+        s_stats.time_save_errs = info.write_errs;
+        s_stats.time_bad       = info.bad_records;
+}
+
+/**
+* @brief 每秒处理:闹钟到点判断,时间写入
 * @retval 1 = 本拍刚进入振铃
 */
 uint8_t BtApp_OnHousekeeping(void)
@@ -704,8 +1120,182 @@ uint8_t BtApp_OnHousekeeping(void)
         uint8_t hit = app_alarm_houseKeeping(&alarm_count);
         s_stats.alarm_hits+=alarm_count;
 
-        // TODO 时间写入
+        /* 时间写入：定时到点、以及对时/设时后待保存，都在这一拍里做 */
+        time_persist_tick();
 
         return hit;
 }
+
+/* 取当前时间来源（BT_APP_TIME_SRC_xxx），供界面显示 */
+uint8_t BtApp_GetTimeSource(void)
+{
+        uint8_t src;
+
+        taskENTER_CRITICAL();
+        src = s_time_src;
+        taskEXIT_CRITICAL();
+
+        return src;
+}
+
+/* 取时间记录的来源标志（掉电写入 PVD / 普通写入） */
+uint8_t BtApp_GetTimeOrigin(void)
+{
+        TimeStoreInfo_t info;
+
+        TimeStore_GetInfo(&info);
+
+        return (info.valid != 0U) ? info.flags : 0U;
+}
+
+/* 取时间存储统计：*saves 写盘次数、*erases 擦页次数、*age_s 最近记录距今秒数；
+   任一指针可为 NULL；存储为空时 *age_s = 0xFFFFFFFF 并返回 0 */
+uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s)
+{
+        TimeStoreInfo_t info;
+        uint32_t now = 0U;
+
+        TimeStore_GetInfo(&info);
+
+        if (saves != NULL)
+        {
+                *saves = info.saves;
+        }
+        if (erases != NULL)
+        {
+                *erases = info.erases;
+        }
+
+        if (info.valid == 0U)
+        {
+                if (age_s != NULL)
+                {
+                        *age_s = 0xFFFFFFFFUL; /* 存储为空 */
+                }
+
+                return 0U;
+        }
+
+        if (age_s != NULL)
+        {
+                if ((BtApp_GetEpochNow(&now) != 0U) && (now >= info.epoch))
+                {
+                        *age_s = now - info.epoch;
+                }
+                else
+                {
+                        *age_s = 0U; /* 时钟被往后设过：当成"刚刚" */
+                }
+        }
+
+        return 1U;
+}
+
+/* 掉电处理（PVD 中断里调用）：把当前时间按 BROWNOUT 标志立即写一条 Flash 记录；
+   若正好在写盘（s_store_busy）则只置 pending，等本次写盘结束后补写 */
+void BtApp_OnBrownout(void)
+{
+        TimeStoreInfo_t before;
+        TimeStoreInfo_t after;
+        uint32_t epoch_now;
+
+        s_stats.time_brownouts++;
+
+        if (s_store_busy != 0U)
+        {
+                s_brownout_pending = 1U;
+                return;
+        }
+
+        if (s_time_synced == 0U)
+        {
+                return; /* 时钟还没有基准：没有可存的东西 */
+        }
+        epoch_now = s_epoch_base + ((HAL_GetTick() - s_base_tick) / 1000U);
+
+        TimeStore_GetInfo(&before);
+
+        s_store_busy = 1U;
+        TimeStore_SaveFlags(epoch_now, TIME_STORE_FLAG_BROWNOUT);
+        s_store_busy = 0U;
+
+        TimeStore_GetInfo(&after);
+
+        if (after.saves != before.saves)
+        {
+                s_stats.time_brownout_saves++;
+        }
+
+        s_stats.time_saves     = after.saves;
+        s_stats.time_erases    = after.erases;
+        s_stats.time_save_errs = after.write_errs;
+        s_stats.time_bad       = after.bad_records;
+}
+
+/**
+ * @brief  把时钟设到一个 epoch 上（内部用，不做范围校验）
+ * @param  epoch        自 2000-01-01 的秒数（0 是合法值）
+ * @param  src          BT_APP_TIME_SRC_xxx，供 UI / 诊断显示
+ * @param  save_pending 1 = 请求尽快落盘（对时 / 设时）
+ */
+static void time_apply(uint32_t epoch, uint8_t src, uint8_t save_pending)
+{
+        taskENTER_CRITICAL();
+        s_epoch_base  = epoch;
+        s_base_tick   = HAL_GetTick();
+        s_time_synced = 1U;
+        s_time_src    = src;
+        if (save_pending != 0U)
+        {
+                s_save_pending = 1U;
+        }
+        taskEXIT_CRITICAL();
+}
+
+/**
+ * @brief  上电启动时确定时间：掉电复位时先尝试从 Flash 恢复，否则用预设时间
+ * @param  power_on_reset 1 = 本次启动是上电/复位
+ * @retval 1 = 用的是 Flash 恢复的时间，0 = 用的是预设时间
+ */
+uint8_t BtApp_BootTime(uint8_t power_on_reset)
+{
+        uint32_t epoch     = 0U;
+        uint8_t from_store = 0U;
+
+        TimeStore_Init();
+
+        if (power_on_reset != 0U)
+        {
+                from_store = TimeStore_Load(&epoch); /* epoch 0 也是合法值 */
+        }
+
+        if (from_store != 0U)
+        {
+                time_apply(epoch, BT_APP_TIME_SRC_FLASH, 0U);
+                s_stats.time_restores++;
+        }
+        else
+        {
+                BtTime_t preset;
+
+                preset.year     = APP_TIME_PRESET_YEAR;
+                preset.mon      = APP_TIME_PRESET_MON;
+                preset.day      = APP_TIME_PRESET_DAY;
+                preset.hour     = APP_TIME_PRESET_HOUR;
+                preset.min      = APP_TIME_PRESET_MIN;
+                preset.sec      = APP_TIME_PRESET_SEC;
+                preset.week     = 0U;
+                preset.reserved = 0U;
+
+                epoch = epoch_from_time(&preset);
+
+                time_apply(epoch, BT_APP_TIME_SRC_PRESET, 0U);
+                s_stats.time_presets++;
+        }
+
+        osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
+
+        return from_store;
+}
+
 

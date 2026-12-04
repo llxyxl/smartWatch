@@ -7,7 +7,7 @@ static volatile uint8_t s_alarm_hour       = 0U;      /* 闹钟小时 0..23     
 static volatile uint8_t s_alarm_min        = 0U;      /* 闹钟分钟 0..59                    */
 static volatile uint8_t s_alarm_set        = 0U;      /* 1 = 上位机(0x04)或菜单设过闹钟       */
 static volatile uint16_t s_alarm_fired_min = 0xFFFFU; /* 闹钟已触发过的分，避免同一分钟重复报 */
-static volatile uint8_t s_alarm_active     = 0U;      /* 1 = 此刻正处于振铃的那一分钟          */
+volatile uint8_t alarm_active     = 0U;      /* 1 = 此刻正处于振铃的那一分钟          */
 static volatile uint16_t s_alarm_muted_min = 0xFFFFU; /* 被用户按停的那一分钟(h*60+m)，本分钟不再响 */
 
 /* 闹钟设置页的编辑缓冲（时/分，短按到最后一个字段才算提交） */
@@ -28,7 +28,7 @@ void app_alarm_init(void)
         s_alarm_min         = 0U;
         s_alarm_set         = 0U;
         s_alarm_fired_min   = 0xFFFFU;
-        s_alarm_active      = 0U;
+        alarm_active      = 0U;
         s_alarm_muted_min   = 0xFFFFU;
 }
 
@@ -46,7 +46,7 @@ void app_alarm_AlarmStop(void)
         }
 
         taskENTER_CRITICAL();
-        s_alarm_active    = 0U;
+        alarm_active    = 0U;
         s_alarm_muted_min = mid; /* 只静音这一分钟，下一分钟自动解除 */
         taskEXIT_CRITICAL();
 
@@ -59,7 +59,7 @@ uint8_t app_alarm_GetAlarmActive(void)
         uint8_t v;
 
         taskENTER_CRITICAL();
-        v = s_alarm_active;
+        v = alarm_active;
         taskEXIT_CRITICAL();
 
         return v;
@@ -172,7 +172,7 @@ uint8_t app_alarm_SetAlarm(uint8_t hour, uint8_t min)
         s_alarm_set       = 1U;
         s_alarm_fired_min = 0xFFFFU;
         s_alarm_muted_min = 0xFFFFU;
-        s_alarm_active    = 0U;
+        alarm_active    = 0U;
         taskEXIT_CRITICAL();
 
         osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
@@ -233,7 +233,7 @@ uint8_t app_alarm_houseKeeping(uint8_t* count)
         }
 
         taskENTER_CRITICAL();
-        s_alarm_active = ringing;
+        alarm_active = ringing;
         if (minute_id != muted)
         {
                 s_alarm_muted_min = 0xFFFFU; /* 被按停的时间内停止振铃 */
