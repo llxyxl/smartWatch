@@ -135,7 +135,7 @@ static void i2c_bus_clear(void)
         {
                 HAL_GPIO_WritePin(GPIOB,GPIO_PIN_6,GPIO_PIN_RESET);
                 HAL_Delay(1U);
-                HAL_GPIO_WritePin(GPIOB,GPIO_PIN_6,GPIO_PIN_RESET);
+                HAL_GPIO_WritePin(GPIOB,GPIO_PIN_6,GPIO_PIN_SET);
                 HAL_Delay(1U);
         }
 
@@ -169,7 +169,7 @@ static void i2c_after_error(void)
         {
                 need_recover=1U;
         }
-        if (hi2c1.State!=HAL_I2C_STATE_BUSY)
+        if (hi2c1.State!=HAL_I2C_STATE_READY)
         {
                 need_recover=1U;
         }
@@ -301,6 +301,20 @@ HAL_StatusTypeDef bsp_i2c_write(uint8_t addr7, const uint8_t* data, uint16_t len
         } while ((st != HAL_OK) && (retry++ < BSP_I2C_RETRY));
 
         return i2c_finish(st);
+}
+
+const BspI2cStats_t* bsp_i2c_stats(void)
+{
+        return &s_stats;
+}
+
+void bsp_i2c_stats_reset(void)
+{
+        s_stats.err     = 0U;
+        s_stats.recover = 0U;
+        s_stats.lock_to = 0U;
+        s_stats.busy    = 0U;
+        s_stats.ok      = 0U;
 }
 
 uint8_t bsp_i2c_is_device_ready(uint8_t addr7, uint32_t trials, uint32_t timeout_ms)

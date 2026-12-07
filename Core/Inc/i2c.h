@@ -72,6 +72,10 @@ uint32_t bsp_i2c_last_error(void);
 uint8_t bsp_i2c_lock(uint32_t timeout_ms);
 
 void bsp_i2c_unlock(void);
+
+const BspI2cStats_t* bsp_i2c_stats(void);
+
+void bsp_i2c_stats_reset(void);
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

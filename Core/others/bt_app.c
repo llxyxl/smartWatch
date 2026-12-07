@@ -34,6 +34,7 @@ static uint32_t s_text_last_ms       = 0U;                /* 上一次发文本�
 static uint8_t s_text_suppress  = 0U;                     /* 1 = 正处在一帧二进制里                  */
 static uint8_t s_text_len       = 0U;                     /* s_text_line 里已拼好的字节数            */
 static char s_text_line[BT_APP_TEXT_LINE_MAX];            /* 收命令时的"行拼装"缓冲                  */
+static uint8_t s_fault_reported = 0U;                     /* 1 = 本次上电的故障现场已经上报过        */
 
 /* 链路活性 */
 static volatile uint32_t s_last_rx_ms = 0U;
@@ -46,6 +47,12 @@ static volatile uint8_t s_remote_valid = 0U; /* 1 = 收到过且 s_remote 有效
 static volatile uint8_t s_upload = 1U; /* 默认开 */
 
 static BtAppStats_t s_stats; /* 业务层统计 */
+
+/* 取业务统计结构体指针（只读，DEBUG 页显示用） */
+const BtAppStats_t* BtApp_GetStats(void)
+{
+        return &s_stats;
+}
 
 /**
  * @brief  整行转大写，按第一个空格拆出"命令/参数"（命令大小写不敏感）
@@ -308,7 +315,7 @@ static void text_fmt_temp(char* dst, size_t cap, float temp)
 static uint8_t text_make_line(char* dst, size_t cap)
 {
         char body[BT_APP_TEXT_LINE_MAX - 4U];
-        char tbuf[12];
+        char tbuf[13];
         size_t n = 0U;
 
         body[0] = '\0';
@@ -563,7 +570,7 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
                         break;
 
                 case CMD_HOST_DIAG: /* 0x06 查询诊断：回 20 字节统计 */
-                        // TODO 看门狗诊断
+                        BtApp_SendDiag();
                         break;
 
                 default: /* 未知命令：记数，不影响链路 */
@@ -705,6 +712,39 @@ void BtApp_SendStatus(void)
 
         bt_proto_send(CMD_DEV_STATUS, st, 4U);
 }
+
+/**
+ * @brief  写大端 uint16
+ */
+static void put_u16be(uint8_t* p, uint16_t v)
+{
+        p[0] = (uint8_t)(v >> 8);
+        p[1] = (uint8_t)(v & 0xFFU);
+}
+
+/* 上报 20 字节诊断帧（CMD_HOST_DIAG，上位机查询时回复：运行秒数/收帧/错帧/丢字节/
+   发帧/丢帧/UART 错/I2C 错/I2C 恢复/剩余堆，） */
+void BtApp_SendDiag(void)
+{
+        const BspUartStats_t* u = bsp_uart_stats();
+        const BspI2cStats_t* i  = bsp_i2c_stats();
+        const BtProtoStats_t* p = bt_proto_stats();
+        uint8_t d[BT_APP_DIAG_LEN];
+
+        put_u16be(&d[0], (uint16_t)((HAL_GetTick() / 1000U) & 0xFFFFU)); /* 运行秒数  */
+        put_u16be(&d[2], (uint16_t)(p->rx_frames & 0xFFFFU));            /* 收帧数    */
+        put_u16be(&d[4], (uint16_t)(p->rx_errors & 0xFFFFU));            /* 坏帧数    */
+        put_u16be(&d[6], (uint16_t)(u->rx_lost_bytes & 0xFFFFU));        /* 丢字节    */
+        put_u16be(&d[8], (uint16_t)(u->tx_frames & 0xFFFFU));            /* 发帧数    */
+        put_u16be(&d[10], (uint16_t)(u->tx_drop & 0xFFFFU));             /* 丢帧数    */
+        put_u16be(&d[12], (uint16_t)(u->uart_err & 0xFFFFU));            /* UART 错误 */
+        put_u16be(&d[14], (uint16_t)(i->err & 0xFFFFU));                 /* I2C 错误  */
+        put_u16be(&d[16], (uint16_t)(i->recover & 0xFFFFU));             /* I2C 恢复  */
+        put_u16be(&d[18], (uint16_t)(xPortGetFreeHeapSize() & 0xFFFFU)); /* 空闲堆    */
+
+        bt_proto_send(CMD_HOST_DIAG, d, BT_APP_DIAG_LEN);
+}
+
 
 /**
  * @brief  epoch 秒 -> BtTime_t
@@ -985,6 +1025,40 @@ void BtApp_OnUploadTick(void)
         }
 }
 
+/**
+ * @brief  把上次复位前的故障现场发成人可读文本
+ */
+static void text_send_fault(void)
+{
+        const FaultInfo_t* f = AppFault_GetInfo();
+        char line[BT_APP_TEXT_LINE_MAX];
+        int n;
+
+        if ((f == NULL) || (f->valid == 0U))
+        {
+                return;
+        }
+
+        /* 第一行：状态寄存器 */
+        n = snprintf(line, sizeof(line), "HF CFSR=%08lX HFSR=%08lX\r\n",
+                     (unsigned long)f->cfsr, (unsigned long)f->hfsr);
+        if ((n > 0) && ((size_t)n < sizeof(line)) &&
+            (bsp_uart_tx_submit((const uint8_t*)line, (uint16_t)n) != 0U))
+        {
+                s_stats.text_sent++;
+        }
+
+        /* 第二行：类型（1=HARD 2=MEM 3=BUS 4=USAGE 5=INIT）+ 故障地址 + 出错指令地址 */
+        n = snprintf(line, sizeof(line), "HF K=%u BFAR=%08lX PC=%08lX\r\n",
+                     (unsigned int)f->kind,
+                     (unsigned long)f->bfar, (unsigned long)f->pc);
+        if ((n > 0) && ((size_t)n < sizeof(line)) &&
+            (bsp_uart_tx_submit((const uint8_t*)line, (uint16_t)n) != 0U))
+        {
+                s_stats.text_sent++;
+        }
+}
+
 /* 立刻发一行文本，上传已关闭时不发 */
 void BtApp_SendTextNow(void)
 {
@@ -996,7 +1070,12 @@ void BtApp_SendTextNow(void)
                 return; /* 总开关关着：和帧模式行为一致 */
         }
 
-        // TODO 刚复位可以做一个消息提示
+        /* 上次复位前崩过：先把错误信息发送给上位机，随后照常发数据行 */
+        if ((s_fault_reported == 0U) && (AppFault_GetInfo()->valid != 0U))
+        {
+                s_fault_reported = 1U;
+                text_send_fault();
+        }
 
         n = text_make_line(line, sizeof(line));
         if (n == 0U)

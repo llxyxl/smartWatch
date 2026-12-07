@@ -53,7 +53,17 @@
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+#if !(defined(__CC_ARM) && (__ARMCC_VERSION < 6000000))
+#define APP_FAULT_STUB(name, kind)                                             \
+  __attribute__((naked, used)) void name(void) {                               \
+    __asm volatile("tst lr, #4        \n"                                      \
+                   "ite eq            \n"                                      \
+                   "mrseq r0, msp     \n"                                      \
+                   "mrsne r0, psp     \n"                                      \
+                   "movs r1, #" #kind "\n"                                     \
+                   "b app_fault_entry \n");                                    \
+  }
+#endif
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/

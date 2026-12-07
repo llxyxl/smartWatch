@@ -34,11 +34,17 @@
 #include "encoder.h"
 #include "step.h"
 #include "alarm.h"
+#include "iwdg.h"
+#include "power.h"
+#include "monitor.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+/* 编译期断言：EVT_ALIVE_ALL 能装进 uint16 的 alive_mask */
+typedef char assert_alive_mask_fits[((EVT_ALIVE_ALL <= 0xFFFFUL) ? 1 : -1)];
+/* 编译期断言：g_stats.stack_free的槽位必须够 6 个任务用 */
+typedef char assert_stack_free_idx[((MONITOR_TASK_MAX >= 6U) ? 1 : -1)];
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -53,15 +59,15 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-
+extern volatile faultStats_t g_stats;
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
-  .stack_size = 128 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
-};
+// osThreadId_t defaultTaskHandle;
+// const osThreadAttr_t defaultTask_attributes = {
+//   .name = "defaultTask",
+//   .stack_size = 128 * 4,
+//   .priority = (osPriority_t) osPriorityNormal,
+// };
 /* Definitions for taskSensor */
 osThreadId_t taskSensorHandle;
 const osThreadAttr_t taskSensor_attributes = {
@@ -160,7 +166,7 @@ const osEventFlagsAttr_t evtSystemFlags_attributes = {
 
 /* USER CODE END FunctionPrototypes */
 
-void StartDefaultTask(void *argument);
+// void StartDefaultTask(void *argument);
 void vtask_Sensor(void *argument);
 void vtask_BtRx(void *argument);
 void vtask_BtTx(void *argument);
@@ -182,6 +188,12 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
    /* Run time stack overflow checking is performed if
    configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
    called if a stack overflow is detected. */
+        Monitor_HookStackOverflow((const char*)pcTaskName);
+
+        taskDISABLE_INTERRUPTS();
+        for (;;)
+        {
+        }
 }
 /* USER CODE END 4 */
 
@@ -198,6 +210,12 @@ void vApplicationMallocFailedHook(void)
    FreeRTOSConfig.h, and the xPortGetFreeHeapSize() API function can be used
    to query the size of free heap space that remains (although it does not
    provide information on how the remaining heap might be fragmented). */
+        Monitor_HookMallocFailed();
+
+        taskDISABLE_INTERRUPTS();
+        for (;;)
+        {
+        }
 }
 /* USER CODE END 5 */
 
@@ -261,7 +279,7 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the thread(s) */
   /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+  // defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* creation of taskSensor */
   taskSensorHandle = osThreadNew(vtask_Sensor, NULL, &taskSensor_attributes);
@@ -290,6 +308,17 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_EVENTS */
   /* add events, ... */
+        if ((mutexI2CHandle == NULL) || (semUartTxDoneHandle == NULL) ||
+    (swTimerBtUploadHandle == NULL) || (swTimerHousekeepingHandle == NULL) ||
+    (queueSensorDataHandle == NULL) || (queueTimeUpdateHandle == NULL) ||
+    (queueMenuMsgHandle == NULL) || (queueBtCmdHandle == NULL) ||
+    (queueBtTxFrameHandle == NULL) || (evtSystemFlagsHandle == NULL) ||
+    (taskMonitorHandle == NULL) || (taskSensorHandle == NULL) ||
+    (taskDisplayHandle == NULL) || (taskMenuHandle == NULL) ||
+    (taskBtRxHandle == NULL) || (taskBtTxHandle == NULL))
+        {
+                Monitor_HookCreateFailed();
+        }
   /* USER CODE END RTOS_EVENTS */
 
 }
@@ -301,16 +330,16 @@ void MX_FREERTOS_Init(void) {
   * @retval None
   */
 /* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void *argument)
-{
-  /* USER CODE BEGIN StartDefaultTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END StartDefaultTask */
-}
+// void StartDefaultTask(void *argument)
+// {
+//   /* USER CODE BEGIN StartDefaultTask */
+//   /* Infinite loop */
+//   for(;;)
+//   {
+//     osDelay(1);
+//   }
+//   /* USER CODE END StartDefaultTask */
+// }
 
 /* USER CODE BEGIN Header_vtask_Sensor */
 /**
@@ -487,8 +516,11 @@ void vtask_Display(void *argument)
                 if ((flags & EVT_ALARM_HIT) != 0U)
                 {
                         osEventFlagsClear(evtSystemFlagsHandle, EVT_ALARM_HIT);
+                        power_screen_wake(); /* 闹钟把黑掉的屏点亮 */
                         app_alarm_banner();
                 }
+                /* 熄屏计时 */
+                power_tick();
 
                 while (osMessageQueueGet(queueMenuMsgHandle, &msg, NULL, 0U) == osOK)
                 {
@@ -496,6 +528,12 @@ void vtask_Display(void *argument)
                         if (app_alarm_GetAlarmActive() != 0U)
                         {
                                 app_alarm_stop();
+                        }
+
+                        /* 刚被叫醒：这一条输入只负责点亮而不执行输入 */
+                        if (power_input_absorb() != 0U)
+                        {
+                                continue;
                         }
 
                         if (app_ui_on_input(&msg) == APP_UI_ACT_TOGGLE_UPLOAD)
@@ -522,13 +560,18 @@ void vtask_Display(void *argument)
                 model.link_ok      = BtApp_LinkOk((uint32_t)HAL_GetTick());
                 model.alarm_set    = BtApp_GetAlarm(&model.alarm_hour, &model.alarm_min);
                 model.uptime_s     = (uint32_t)HAL_GetTick() / 1000U;
+                model.stats        = Monitor_GetStats();
 
                 app_steps_info(&steps_info);
                 model.steps_info = &steps_info;
 
                 if (bsp_i2c_lock(100U) != 0U)
                 {
-                        app_ui_render(&model);
+                        power_panel_sync(); /* 熄屏发 0xAE / 点亮发 0xAF */
+                        if (power_state() != POWER_SCREEN_OFF)
+                        {
+                                app_ui_render(&model);
+                        }
                         bsp_i2c_unlock();
                 }
                 osEventFlagsSet(evtSystemFlagsHandle, EVT_ALIVE_DISPLAY);
@@ -560,11 +603,17 @@ void vtask_Monitor(void *argument)
                 {
                         osEventFlagsSet(evtSystemFlagsHandle, EVT_ALARM_HIT);
                 }
-                uint32_t flags = osEventFlagsGet(evtSystemFlagsHandle);
-                if ((uint16_t)(flags & EVT_ALIVE_ALL)==EVT_ALIVE_ALL)
-                        all_alive = 1;
-                // TODO 存活判断后的行为
-                all_alive = 0;
+                all_alive = Monitor_Snapshot();
+                g_stats.hk_count++;
+                if ((all_alive != 0U) && (Monitor_HasFatal() == 0U))
+                {
+                        HAL_IWDG_Refresh(&hiwdg);
+                        g_stats.wdt_feeds++;
+                }
+                else
+                {
+                        g_stats.wdt_blocks++;
+                }
                 vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(1000));
         }
   /* USER CODE END vtask_Monitor */

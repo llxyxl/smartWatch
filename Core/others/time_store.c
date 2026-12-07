@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+extern volatile faultStats_t g_stats;
+
 static uint8_t s_inited      = 0U;
 static uint8_t s_valid       = 0U; /* RAM 里有合法的最新记录      */
 static uint8_t s_active_page = 0U; /* 最新记录所在页 = 继续追加的页 */
@@ -563,5 +565,6 @@ void TimeStore_SnapResetFlags(void)
         if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST)  != RESET) flags |= 0x10U;
 
         s_boot_flags = (uint8_t)flags;
+        g_stats.reset_flags = flags;
         __HAL_RCC_CLEAR_RESET_FLAGS();
 }

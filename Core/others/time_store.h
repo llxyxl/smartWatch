@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "bt_app.h"
+#include "fault.h"
 
 #define TIME_STORE_BASE_ADDR 0x0800F800UL /* 64 KB Flash 的最后两页，页 62 (0x0800F800) 与页 63 (0x0800FC00) */
 #define TIME_STORE_PAGE_SIZE 1024U        /* 一页 1 KB                                        */

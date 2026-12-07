@@ -6,6 +6,7 @@
 #include "encoder.h"
 #include "bt_app.h"
 #include "alarm.h"
+#include "fault.h"
 
 /* 取静态数组的元素个数 */
 #define APP_UI_TBL_SIZE(t) ((uint8_t)(sizeof(t) / sizeof((t)[0])))
@@ -38,6 +39,9 @@
 #define APP_UI_TF_HOUR 3U  /* 字段 3：时                      */
 #define APP_UI_TF_MIN 4U   /* 字段 4：分                      */
 #define APP_UI_TF_COUNT 5U /* 字段总数                         */
+
+/* DEBUG 页自动翻页周期（ms） */
+#define APP_UI_DEBUG_SWAP_MS 2000U
 
 /* 当前界面层级 */
 typedef enum
@@ -95,6 +99,7 @@ typedef struct
         uint8_t alarm_hour;               /* 闹钟小时 0..23 */
         uint8_t alarm_min;                /* 闹钟分钟 0..59  */
         uint32_t uptime_s;                /* 运行秒数               */
+        const faultStats_t* stats;          /* 统计快照指针     */
         const AppStepsInfo_t* steps_info; /* 计步器内部状态指针   */
 } AppUiModel_t;
 
@@ -150,5 +155,7 @@ void ui_cursor_row(uint8_t row, const char* mark, const char* name);
 AppUiAction_t app_ui_on_input(const MenuMsg* msg);
 
 void ui_field_text(char* dst, uint8_t cur, uint8_t idx, unsigned int value);
+
+const char* ui_fault_kind_name(uint8_t kind);
 
 #endif //SMARTWATCH_UI_DISPLAY_H

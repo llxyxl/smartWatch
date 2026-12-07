@@ -1,11 +1,10 @@
 #include "view.h"
 
-// TODO DEBUG视图函数等待实现
-
 extern uint8_t s_item_cur;
 extern uint8_t alarm_edit_hour;
 extern uint8_t alarm_edit_min;
 extern BtTime_t time_edit;
+extern uint8_t debug_sub;
 
 /**
  * @brief  ATTITUDE 页：pitch / roll / yaw（度）
@@ -503,8 +502,165 @@ void view_bt_mac(void)
  */
 void view_debug(const AppUiModel_t* m)
 {
+        /* 行文本缓冲 */
+        char buf[24];
+        /* 故障现场快照（永不为 NULL） */
+        const FaultInfo_t* f = AppFault_GetInfo();
 
+        if (m->stats == NULL)
+        {
+                return;
+        }
+
+        ui_line(1U, "");
+        ui_line(3U, "");
+        ui_line(5U, "");
+
+        switch (debug_sub)
+        {
+                case 0U:
+                        ui_line(0U, "DEBUG 1/7 UP(s)");
+                        snprintf(buf, sizeof(buf), "%lu", (unsigned long)m->uptime_s);
+                        ui_line(2U, buf);
+
+                        snprintf(buf, sizeof(buf), "HEAP %lu/%lu",
+                                 (unsigned long)m->stats->heap_free,
+                                 (unsigned long)m->stats->heap_min);
+                        ui_line(4U, buf);
+
+                        snprintf(buf, sizeof(buf), "STK %lu %lu %lu",
+                                 (unsigned long)m->stats->stack_free[0],
+                                 (unsigned long)m->stats->stack_free[1],
+                                 (unsigned long)m->stats->stack_free[2]);
+                        ui_line(6U, buf);
+                        break;
+
+                case 1U:
+                        ui_line(0U, "DEBUG 2/7");
+                        snprintf(buf, sizeof(buf), "LOST%lu ER%lu",
+                                 (unsigned long)m->stats->rx_lost_bytes,
+                                 (unsigned long)m->stats->rx_errors);
+                        ui_line(2U, buf);
+
+                        snprintf(buf, sizeof(buf), "DR%lu TO%lu",
+                                 (unsigned long)m->stats->tx_drop,
+                                 (unsigned long)m->stats->tx_timeout);
+                        ui_line(4U, buf);
+
+                        snprintf(buf, sizeof(buf), "UE%lu RS%lu",
+                                 (unsigned long)m->stats->uart_err,
+                                 (unsigned long)m->stats->rx_resync);
+                        ui_line(6U, buf);
+                        break;
+
+                case 2U:
+                        ui_line(0U, "DEBUG 3/7");
+                        snprintf(buf, sizeof(buf), "STK2 %lu %lu %lu",
+                                 (unsigned long)m->stats->stack_free[3],
+                                 (unsigned long)m->stats->stack_free[4],
+                                 (unsigned long)m->stats->stack_free[5]);
+                        ui_line(2U, buf);
+
+                        snprintf(buf, sizeof(buf), "MPUE%lu ALV%04X",
+                                 (unsigned long)m->stats->mpu_read_err,
+                                 (unsigned int)m->stats->alive_mask);
+                        ui_line(4U, buf);
+
+                        snprintf(buf, sizeof(buf), "RSF%02X CMD%lu/%02X",
+                                 (unsigned int)(m->stats->reset_flags & 0xFFU),
+                                 (unsigned long)m->stats->cmd_frames,
+                                 (unsigned int)m->stats->last_cmd);
+                        ui_line(6U, buf);
+                        break;
+
+                case 4U:
+                        ui_line(0U, "DEBUG 5/7 TS");
+                        snprintf(buf, sizeof(buf), "SAV%lu ERS%lu BAD%lu",
+                                 (unsigned long)BtApp_GetStats()->time_saves,
+                                 (unsigned long)BtApp_GetStats()->time_erases,
+                                 (unsigned long)BtApp_GetStats()->time_bad);
+                        ui_line(2U, buf);
+
+                        snprintf(buf, sizeof(buf), "WER%lu RST%lu PRE%lu",
+                                 (unsigned long)BtApp_GetStats()->time_save_errs,
+                                 (unsigned long)BtApp_GetStats()->time_restores,
+                                 (unsigned long)BtApp_GetStats()->time_presets);
+                        ui_line(4U, buf);
+
+                        snprintf(buf, sizeof(buf), "BRN%lu OK%lu ORG %s",
+                                 (unsigned long)BtApp_GetStats()->time_brownouts,
+                                 (unsigned long)BtApp_GetStats()->time_brownout_saves,
+                                 ((BtApp_GetTimeOrigin() & TIME_STORE_FLAG_BROWNOUT) != 0U) ? "PVD" : "TICK");
+                        ui_line(6U, buf);
+                        break;
+
+                case 5U:
+                        /* 上次复位前的故障现场（前半）：状态寄存器 + 出错指令地址 */
+                        ui_line(0U, "DEBUG 6/7 HF");
+                        if (f->valid == 0U)
+                        {
+                                ui_line(2U, "NO FAULT");
+                                ui_line(4U, "");
+                                ui_line(6U, "");
+                                break;
+                        }
+
+                        snprintf(buf, sizeof(buf), "CFSR %08lX", (unsigned long)f->cfsr);
+                        ui_line(2U, buf);
+
+                        snprintf(buf, sizeof(buf), "HFSR %08lX", (unsigned long)f->hfsr);
+                        ui_line(4U, buf);
+
+                        snprintf(buf, sizeof(buf), "PC   %08lX", (unsigned long)f->pc);
+                        ui_line(6U, buf);
+                        break;
+
+                case 6U:
+                        /* 上次复位前的故障现场（后半）：故障地址、类型、本次复位来源 */
+                        ui_line(0U, "DEBUG 7/7 HF");
+                        if (f->valid != 0U)
+                        {
+                                snprintf(buf, sizeof(buf), "BFAR %08lX", (unsigned long)f->bfar);
+                                ui_line(2U, buf);
+
+                                snprintf(buf, sizeof(buf), "KIND %s", ui_fault_kind_name(f->kind));
+                                ui_line(4U, buf);
+                        }
+                        else
+                        {
+                                ui_line(2U, "NO FAULT");
+                                ui_line(4U, "");
+                        }
+
+                        /* RSF 低 8 位里的 0x04 = RCC_FLAG_SFTRST：本次就是故障软复位 */
+                        snprintf(buf, sizeof(buf), "RSF %02X %s",
+                                 (unsigned int)(m->stats->reset_flags & 0xFFU),
+                                 ((m->stats->reset_flags & 0x04U) != 0U) ? "SW" : "HW");
+                        ui_line(6U, buf);
+                        break;
+
+                default:
+                        ui_line(0U, "DEBUG 4/7 RAW");
+                        snprintf(buf, sizeof(buf), "RXB%lu NSE%lu",
+                                 (unsigned long)m->stats->rx_bytes,
+                                 (unsigned long)m->stats->rx_noise);
+                        ui_line(2U, buf);
+
+                        snprintf(buf, sizeof(buf), "REA%lu TXE%lu RXO%lu",
+                                 (unsigned long)m->stats->uart_rearm,
+                                 (unsigned long)m->stats->tx_err,
+                                 (unsigned long)m->stats->rx_timeouts);
+                        ui_line(4U, buf);
+
+                        snprintf(buf, sizeof(buf), "WF%lu WB%lu HK%lu",
+                                 (unsigned long)m->stats->wdt_feeds,
+                                 (unsigned long)m->stats->wdt_blocks,
+                                 (unsigned long)m->stats->hk_count);
+                        ui_line(6U, buf);
+                        break;
+        }
 }
+
 
 /**
  * @brief  BT PAIR 页：显示链路是否在线、上传开关状态

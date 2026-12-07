@@ -29,6 +29,10 @@ static uint8_t s_bright_level = APP_UI_BRIGHT_DEFAULT;
 static uint8_t s_bright_saved = APP_UI_BRIGHT_DEFAULT;
 /* 1 = 亮度改过 */
 static uint8_t s_bright_dirty = 1U;
+/* DEBUG 页当前子页下标 */
+uint8_t debug_sub = 0U;
+/* DEBUG 页上次翻页时刻(ms) */
+static uint32_t s_debug_swap_ms = 0U;
 
 /* 1.TIME 的项表 */
 static const AppUiItem_t s_items_time[] = {
@@ -89,7 +93,6 @@ static const AppUiRoot_t s_roots[] = {
 
 /* 编译期断言：根菜单项数必须与二级菜单表项数一致 */
 typedef char assert_menu_table_size[((sizeof(s_roots) / sizeof(s_roots[0])) == (sizeof(s_subs) / sizeof(s_subs[0]))) ? 1 : -1];
-
 
 /**
  * @brief  在指定行写一行文本
@@ -348,6 +351,35 @@ static uint8_t ui_bright_value(uint8_t level)
 }
 
 /**
+ * @brief  当前是否停在 DEBUG 页（1 = 是）
+ */
+static uint8_t ui_debug_active(void)
+{
+        if (s_level != APP_UI_LEVEL_ITEM)
+        {
+                return 0U;
+        }
+
+        return (s_subs[s_sub_idx].items[s_sub_cur].view == APP_UI_VIEW_DEBUG) ? 1U : 0U;
+}
+
+/**
+ * @brief  故障类型 -> 屏上的短名字（DEBUG 7/7 页用）
+ */
+const char* ui_fault_kind_name(uint8_t kind)
+{
+        /* 下标就是 APP_FAULT_KIND_xxx */
+        static const char* const names[] = {"NONE", "HARD", "MEM", "BUS", "USAGE", "INIT"};
+
+        if (kind >= APP_UI_TBL_SIZE(names))
+        {
+                return "?";
+        }
+
+        return names[kind];
+}
+
+/**
  * @brief  渲染入口
  * @param  m 一帧所需的全部数据
  */
@@ -389,7 +421,19 @@ void app_ui_render(const AppUiModel_t* m)
                 alarm_until = 0U;
                 ui_line(7U, "");
         }
-        // TODO DEBUG页
+        if (ui_debug_active() != 0U)
+        {
+                if ((now - s_debug_swap_ms) >= APP_UI_DEBUG_SWAP_MS)
+                {
+                        s_debug_swap_ms = now;
+                        debug_sub     = (uint8_t)((debug_sub + 1U) % 7U);
+                }
+        }
+        else
+        {
+                debug_sub     = 0U;
+                s_debug_swap_ms = now;
+        }
         ssd1306_UpdateScreen();
 }
 
@@ -860,7 +904,9 @@ void app_ui_init(void)
         alarm_edit_min  = 0U;
         beep_on         = 0U;
         beep_next_ms    = 0U;
-        // TODO 后续加入debug页的初始化
+        debug_sub       = 0U;
+        s_debug_swap_ms   = HAL_GetTick();
+
         /* 蜂鸣器 PB1：低电平响，上电先给高电平，避免一开机就长鸣 */
         HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, GPIO_PIN_SET);
 

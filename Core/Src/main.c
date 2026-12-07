@@ -21,6 +21,7 @@
 #include "cmsis_os.h"
 #include "dma.h"
 #include "i2c.h"
+#include "iwdg.h"
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
@@ -34,6 +35,8 @@
 #include "ui_display.h"
 #include "step.h"
 #include "time_store.h"
+#include "fault.h"
+#include "monitor.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -102,20 +105,21 @@ int main(void)
   MX_I2C1_Init();
   MX_USART1_UART_Init();
   MX_TIM3_Init();
+  MX_IWDG_Init();
   /* USER CODE BEGIN 2 */
+        Fault_Load();
         bsp_i2c_init();
+        app_input_init();
         ssd1306_Init();
         MPU6050_Init();
         app_ui_init();
-        app_input_init();
-        Bluetooth_Init();
-        
+        HAL_IWDG_Refresh(&hiwdg);
         MPU6050_CalibrateGyro();
+        HAL_IWDG_Refresh(&hiwdg);
         app_steps_init();
-        TimeStore_SnapResetFlags();
-        TimeStore_time_boot();
-        TimeStore_brownout_init();          
-
+        Bluetooth_Init();
+        Monitor_Init();
+        HAL_IWDG_Refresh(&hiwdg);
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -150,10 +154,11 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_LSI|RCC_OSCILLATORTYPE_HSE;
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
   RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.LSIState = RCC_LSI_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
@@ -211,10 +216,7 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
-  __disable_irq();
-  while (1)
-  {
-  }
+        Fault_ReportInitError();
   /* USER CODE END Error_Handler_Debug */
 }
 #ifdef USE_FULL_ASSERT

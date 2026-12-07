@@ -44,6 +44,9 @@
 
 /* USER CODE BEGIN Includes */
 /* Section where include file can be added */
+void Monitor_RunTimeInit(void);
+
+uint32_t Monitor_RunTimeGet(void);
 /* USER CODE END Includes */
 
 /* Ensure definitions are only used by the compiler, and not by the assembler. */
@@ -150,6 +153,10 @@ standard names. */
 
 /* USER CODE BEGIN Defines */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
+#define configGENERATE_RUN_TIME_STATS 1                                     /* 使能运行时间统计 */
+#define configUSE_STATS_FORMATTING_FUNCTIONS 1                              /* 使能 vTaskGetRunTimeStats()/vTaskList() 的文本格式化 */
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() (Monitor_RunTimeInit()) /* 统计时基的初始化钩子， */
+#define portGET_RUN_TIME_COUNTER_VALUE() (Monitor_RunTimeGet())          /* 取计数值的钩子 */
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */

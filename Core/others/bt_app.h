@@ -7,6 +7,8 @@
 #include "step.h"
 #include "alarm.h"
 #include "time_store.h"
+#include "fault.h"
+#include "i2c.h"
 
 #define BT_APP_TIME_SRC_NONE 0U   /* 还没有基准                          */
 #define BT_APP_TIME_SRC_HOST 1U   /* 主机 0x01 对时 / 板上 TIME SET 设的  */
@@ -34,6 +36,9 @@
 #define APP_TIME_PRESET_HOUR 19U /* 时                */
 #define APP_TIME_PRESET_MIN 30U  /* 分                */
 #define APP_TIME_PRESET_SEC 0U   /* 秒                */
+
+/* 诊断帧数据长度 */
+#define BT_APP_DIAG_LEN 20U
 
 /**
  * @brief  业务层统计（一部分来自各服务层，便于 DEBUG 页面统一显示）
@@ -123,5 +128,9 @@ uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s);
 void BtApp_OnBrownout(void);
 
 uint8_t BtApp_BootTime(uint8_t power_on_reset);
+
+const BtAppStats_t* BtApp_GetStats(void);
+
+void BtApp_SendDiag(void);
 
 #endif
