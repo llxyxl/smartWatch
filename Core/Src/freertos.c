@@ -62,12 +62,12 @@ typedef char assert_stack_free_idx[((MONITOR_TASK_MAX >= 6U) ? 1 : -1)];
 extern volatile faultStats_t g_stats;
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
-// osThreadId_t defaultTaskHandle;
-// const osThreadAttr_t defaultTask_attributes = {
-//   .name = "defaultTask",
-//   .stack_size = 128 * 4,
-//   .priority = (osPriority_t) osPriorityNormal,
-// };
+osThreadId_t defaultTaskHandle;
+const osThreadAttr_t defaultTask_attributes = {
+  .name = "defaultTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
 /* Definitions for taskSensor */
 osThreadId_t taskSensorHandle;
 const osThreadAttr_t taskSensor_attributes = {
@@ -166,7 +166,7 @@ const osEventFlagsAttr_t evtSystemFlags_attributes = {
 
 /* USER CODE END FunctionPrototypes */
 
-// void StartDefaultTask(void *argument);
+void StartDefaultTask(void *argument);
 void vtask_Sensor(void *argument);
 void vtask_BtRx(void *argument);
 void vtask_BtTx(void *argument);
@@ -279,7 +279,7 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the thread(s) */
   /* creation of defaultTask */
-  // defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* creation of taskSensor */
   taskSensorHandle = osThreadNew(vtask_Sensor, NULL, &taskSensor_attributes);
@@ -330,16 +330,16 @@ void MX_FREERTOS_Init(void) {
   * @retval None
   */
 /* USER CODE END Header_StartDefaultTask */
-// void StartDefaultTask(void *argument)
-// {
-//   /* USER CODE BEGIN StartDefaultTask */
+void StartDefaultTask(void *argument)
+{
+  /* USER CODE BEGIN StartDefaultTask */
 //   /* Infinite loop */
 //   for(;;)
 //   {
 //     osDelay(1);
 //   }
-//   /* USER CODE END StartDefaultTask */
-// }
+  /* USER CODE END StartDefaultTask */
+}
 
 /* USER CODE BEGIN Header_vtask_Sensor */
 /**

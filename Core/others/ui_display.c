@@ -146,7 +146,7 @@ void fmt_fix(char* dst, size_t n, const char* tag, float v,
                     unsigned dec, unsigned width, const char* tail)
 {
         /* 数值部分的文本 */
-        char num[16];
+        char num[24];
         long scale = (dec == 3U) ? 1000L : 10L;
         long s     = (long)((v * (float)scale) + ((v >= 0.0f) ? 0.5f : -0.5f));
         long ip    = s / scale;
