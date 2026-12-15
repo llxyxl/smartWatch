@@ -10,35 +10,35 @@
 #include "fault.h"
 #include "i2c.h"
 
-#define BT_APP_TIME_SRC_NONE 0U   /* 还没有基准                          */
-#define BT_APP_TIME_SRC_HOST 1U   /* 主机 0x01 对时 / 板上 TIME SET 设的  */
-#define BT_APP_TIME_SRC_FLASH 2U  /* 掉电复位后从 Flash 恢复的            */
-#define BT_APP_TIME_SRC_PRESET 3U /* 复位后从预设时间点起步的             */
+#define BT_TIME_SRC_NONE 0U   /* 还没有基准                          */
+#define BT_TIME_SRC_HOST 1U   /* 主机 0x01 对时 / 板上 TIME SET 设的  */
+#define BT_TIME_SRC_FLASH 2U  /* 掉电复位后从 Flash 恢复的            */
+#define BT_TIME_SRC_PRESET 3U /* 复位后从预设时间点起步的             */
 
-#define BT_APP_TEXT_PERIOD_MS 4500U /* 文本发送周期：4.5 s                */
-#define BT_APP_TEXT_LINE_MAX 48U    /* 单行文本缓冲（含结尾 '\0'）       */
+#define BT_TEXT_PERIOD_MS 4500U /* 文本发送周期：4.5 s                */
+#define BT_TEXT_LINE_MAX 48U    /* 单行文本缓冲（含结尾 '\0'）       */
 
 /* 超过这个时间没有收到任何帧，认为链路断开 */
-#define BT_APP_LINK_TIMEOUT_MS 2000U
+#define BT_LINK_TIMEOUT_MS 2000U
 
 /* 状态帧每隔多少个 100 ms 上传节拍补发一次（10 x 100ms = 1 s） */
-#define BT_APP_UPLOAD_DIV 10U
+#define BT_UPLOAD_DIV 10U
 
 /* 固件版本*/
-#define BT_APP_FW_VERSION 0x10U
+#define BT_FW_VERSION 0x10U
 
-#define BT_APP_MODE_FRAME 0U        /* 发送格式：16 进制帧（默认）       */
-#define BT_APP_MODE_TEXT 1U         /* 发送格式：人可读文本行            */
+#define BT_MODE_FRAME 0U        /* 发送格式：16 进制帧（默认）       */
+#define BT_MODE_TEXT 1U         /* 发送格式：人可读文本行            */
 
-#define APP_TIME_PRESET_YEAR 26U /* 年 = 2026 - 2000  */
-#define APP_TIME_PRESET_MON 10U  /* 月               */
-#define APP_TIME_PRESET_DAY 2U   /* 日                */
-#define APP_TIME_PRESET_HOUR 19U /* 时                */
-#define APP_TIME_PRESET_MIN 30U  /* 分                */
-#define APP_TIME_PRESET_SEC 0U   /* 秒                */
+#define _TIME_PRESET_YEAR 26U /* 年 = 2026 - 2000  */
+#define _TIME_PRESET_MON 10U  /* 月               */
+#define _TIME_PRESET_DAY 2U   /* 日                */
+#define _TIME_PRESET_HOUR 19U /* 时                */
+#define _TIME_PRESET_MIN 30U  /* 分                */
+#define _TIME_PRESET_SEC 0U   /* 秒                */
 
 /* 诊断帧数据长度 */
-#define BT_APP_DIAG_LEN 20U
+#define BT_DIAG_LEN 20U
 
 /**
  * @brief  业务层统计（一部分来自各服务层，便于 DEBUG 页面统一显示）
@@ -70,67 +70,67 @@ typedef struct
         uint32_t text_sent; /* 已发出的人可读文本行数                  */
         uint32_t text_cmds; /* 收到的文本命令行数（含未知命令）        */
         uint32_t text_bad;  /* 不认识的文本命令行数                    */
-} BtAppStats_t;
+} BtStats_t;
 
 /* 业务层初始化*/
-void BtApp_Init(void);
+void Bt_Init(void);
 
-void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len);
+void Bt_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len);
 
-void BtApp_OnRxText(const uint8_t* buf, uint16_t len);
+void Bt_OnRxText(const uint8_t* buf, uint16_t len);
 
-void BtApp_SendSensorFrame(const MPU6050_Data* d);
+void Bt_SendSensorFrame(const MPU6050_Data* d);
 
-void BtApp_SendStepFrame(uint32_t steps);
+void Bt_SendStepFrame(uint32_t steps);
 
-void BtApp_SendStatus(void);
+void Bt_SendStatus(void);
 
-uint8_t BtApp_GetTime(BtTime_t* t);
+uint8_t Bt_GetTime(BtTime_t* t);
 
-uint8_t BtApp_SetTime(const BtTime_t* t);
+uint8_t Bt_SetTime(const BtTime_t* t);
 
-uint8_t BtApp_GetRemoteData(MPU6050_Data* out);
+uint8_t Bt_GetRemoteData(MPU6050_Data* out);
 
-uint32_t BtApp_GetSteps(void);
+uint32_t Bt_GetSteps(void);
 
-uint8_t BtApp_GetAlarm(uint8_t* hour, uint8_t* min);
+uint8_t Bt_GetAlarm(uint8_t* hour, uint8_t* min);
 
-uint8_t BtApp_SetAlarm(uint8_t hour, uint8_t min);
+uint8_t Bt_SetAlarm(uint8_t hour, uint8_t min);
 
-void BtApp_SetUpload(uint8_t enable);
+void Bt_SetUpload(uint8_t enable);
 
-uint8_t BtApp_GetUpload(void);
+uint8_t Bt_GetUpload(void);
 
-uint8_t BtApp_LinkOk(uint32_t now_ms);
+uint8_t Bt_LinkOk(uint32_t now_ms);
 
-void BtApp_SetSteps(uint32_t steps);
+void Bt_SetSteps(uint32_t steps);
 
-void BtApp_OnUploadTick(void);
+void Bt_OnUploadTick(void);
 
-void BtApp_SendTextNow(void);
+void Bt_SendTextNow(void);
 
-void BtApp_SetTextMode(uint8_t mode);
+void Bt_SetTextMode(uint8_t mode);
 
-uint8_t BtApp_GetTextMode(void);
+uint8_t Bt_GetTextMode(void);
 
-uint8_t BtApp_OnHousekeeping(void);
+uint8_t Bt_OnHousekeeping(void);
 
-uint8_t BtApp_GetEpochNow(uint32_t* epoch_now);
+uint8_t Bt_GetEpochNow(uint32_t* epoch_now);
 
-uint8_t BtApp_GetAlarmActive(void);
+uint8_t Bt_GetAlarmActive(void);
 
-uint8_t BtApp_GetTimeSource(void);
+uint8_t Bt_GetTimeSource(void);
 
-uint8_t BtApp_GetTimeOrigin(void);
+uint8_t Bt_GetTimeOrigin(void);
 
-uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s);
+uint8_t Bt_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s);
 
-void BtApp_OnBrownout(void);
+void Bt_OnBrownout(void);
 
-uint8_t BtApp_BootTime(uint8_t power_on_reset);
+uint8_t Bt_BootTime(uint8_t power_on_reset);
 
-const BtAppStats_t* BtApp_GetStats(void);
+const BtStats_t* Bt_GetStats(void);
 
-void BtApp_SendDiag(void);
+void Bt_SendDiag(void);
 
 #endif

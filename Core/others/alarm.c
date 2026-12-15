@@ -22,7 +22,7 @@ uint32_t beep_next_ms = 0U;
 uint32_t alarm_until = 0U;
 
 /* 闹钟初始化 */
-void app_alarm_init(void)
+void alarm_init(void)
 {
         s_alarm_hour        = 0U;
         s_alarm_min         = 0U;
@@ -35,12 +35,12 @@ void app_alarm_init(void)
 /**
  * @brief  按键/转编码器：立刻停铃，一分钟内不响，横幅消失
  */
-void app_alarm_AlarmStop(void)
+void alarm_AlarmStop(void)
 {
         BtTime_t t;
         uint16_t mid = 0xFFFFU;
 
-        if (BtApp_GetTime(&t) != 0U)
+        if (Bt_GetTime(&t) != 0U)
         {
                 mid = (uint16_t)(((uint16_t)t.hour * 60U) + (uint16_t)t.min);
         }
@@ -54,7 +54,7 @@ void app_alarm_AlarmStop(void)
 }
 
 /* 此刻是否处于振铃 */
-uint8_t app_alarm_GetAlarmActive(void)
+uint8_t alarm_GetAlarmActive(void)
 {
         uint8_t v;
 
@@ -69,7 +69,7 @@ uint8_t app_alarm_GetAlarmActive(void)
  * @brief  直接驱动蜂鸣器（PB1：低电平响、高电平停）
  * @param  on 1 = 响，0 = 停
  */
-void app_alarm_beep(uint8_t on)
+void alarm_beep(uint8_t on)
 {
         HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, (on != 0U) ? GPIO_PIN_RESET : GPIO_PIN_SET);
         beep_on = (on != 0U) ? 1U : 0U;
@@ -79,13 +79,13 @@ void app_alarm_beep(uint8_t on)
  * @brief  闹钟振铃控制
  * @param  now_ms HAL_GetTick()
  */
-void app_alarm_beep_tick(uint32_t now_ms)
+void alarm_beep_tick(uint32_t now_ms)
 {
-        if (app_alarm_GetAlarmActive() == 0U)
+        if (alarm_GetAlarmActive() == 0U)
         {
                 if (beep_on != 0U)
                 {
-                        app_alarm_beep(0U); /* 这一分钟过去了/被按停：立刻静音 */
+                        alarm_beep(0U); /* 这一分钟过去了/被按停：立刻静音 */
                 }
                 beep_next_ms = 0U;
                 return;
@@ -93,8 +93,8 @@ void app_alarm_beep_tick(uint32_t now_ms)
 
         if (beep_next_ms == 0U)
         {
-                app_alarm_beep(1U); /* 刚进入振铃立刻响一次 */
-                beep_next_ms = now_ms + APP_ALARM_BEEP_ON_MS;
+                alarm_beep(1U); /* 刚进入振铃立刻响一次 */
+                beep_next_ms = now_ms + ALARM_BEEP_ON_MS;
                 return;
         }
 
@@ -105,33 +105,33 @@ void app_alarm_beep_tick(uint32_t now_ms)
 
         if (beep_on != 0U)
         {
-                app_alarm_beep(0U);
-                beep_next_ms = now_ms + APP_ALARM_BEEP_OFF_MS;
+                alarm_beep(0U);
+                beep_next_ms = now_ms + ALARM_BEEP_OFF_MS;
         }
         else
         {
-                app_alarm_beep(1U);
-                beep_next_ms = now_ms + APP_ALARM_BEEP_ON_MS;
+                alarm_beep(1U);
+                beep_next_ms = now_ms + ALARM_BEEP_ON_MS;
         }
 }
 
 /**
  * @brief  按键/转编码器：立刻停铃，一分钟内不响，横幅消失
  */
-void app_alarm_stop(void)
+void alarm_stop(void)
 {
-        app_alarm_AlarmStop();
+        alarm_AlarmStop();
         alarm_until  = 0U;
         beep_next_ms = 0U;
-        app_alarm_beep(0U);
+        alarm_beep(0U);
 }
 
 /**
  * @brief  触发闹钟横幅，期间不画普通页面
  */
-void app_alarm_banner(void)
+void alarm_banner(void)
 {
-        alarm_until = HAL_GetTick() + APP_UI_ALARM_BANNER_MS;
+        alarm_until = HAL_GetTick() + UI_ALARM_BANNER_MS;
 }
 
 /**
@@ -140,7 +140,7 @@ void app_alarm_banner(void)
  * @param min 闹钟分钟
  * @return 是否设置过闹钟
  */
-uint8_t app_alarm_GetAlarm(uint8_t* hour, uint8_t* min)
+uint8_t alarm_GetAlarm(uint8_t* hour, uint8_t* min)
 {
         uint8_t set;
 
@@ -159,7 +159,7 @@ uint8_t app_alarm_GetAlarm(uint8_t* hour, uint8_t* min)
         return set;
 }
 
-uint8_t app_alarm_SetAlarm(uint8_t hour, uint8_t min)
+uint8_t alarm_SetAlarm(uint8_t hour, uint8_t min)
 {
         if ((hour > 23U) || (min > 59U))
         {
@@ -180,7 +180,7 @@ uint8_t app_alarm_SetAlarm(uint8_t hour, uint8_t min)
         return 1U;
 }
 
-uint8_t app_alarm_houseKeeping(uint8_t* count)
+uint8_t alarm_houseKeeping(uint8_t* count)
 {
         /* 临时变量，获取当前时间 */
         BtTime_t t;
@@ -207,7 +207,7 @@ uint8_t app_alarm_houseKeeping(uint8_t* count)
         taskEXIT_CRITICAL();
 
         /* 振铃条件：时、分同时等于闹钟时间 */
-        if ((is_set != 0U) && (BtApp_GetTime(&t) != 0U))
+        if ((is_set != 0U) && (Bt_GetTime(&t) != 0U))
         {
                 minute_id = (uint16_t)(((uint16_t)t.hour * 60U) + (uint16_t)t.min);
 

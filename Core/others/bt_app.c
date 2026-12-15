@@ -13,7 +13,7 @@ static volatile uint32_t s_base_tick   = 0U; /* 记下基准时的 HAL_GetTick()
 static volatile uint8_t s_time_synced  = 0U; /* 1 = 已对过时             */
 static volatile uint8_t s_time_pending = 0U; /* 对时请求（中断外只由任务写） */
 
-static volatile uint8_t s_time_src     = BT_APP_TIME_SRC_NONE; /* 时间来源 */
+static volatile uint8_t s_time_src     = BT_TIME_SRC_NONE; /* 时间来源 */
 static volatile uint8_t s_save_pending = 0U;                   /* 待保存到flash标记 */
 
 static volatile uint8_t s_store_busy       = 0U; /* 1 = 正在写 Flash（PVD 中断据此不重入）  */
@@ -24,16 +24,16 @@ static volatile uint8_t s_brownout_pending = 0U; /* 1 = 掉电请求顺延到下
 static MPU6050_Data s_last_sensor;       /* 最近一次本地采样的传感器值             */
 static uint8_t s_last_sensor_valid = 0U; /* 1 = 至少收到过一帧，可以组帧上传       */
 
-static uint8_t s_upload_div  = 0U;          /* 上传节拍计数，0..BT_APP_UPLOAD_DIV */
+static uint8_t s_upload_div  = 0U;          /* 上传节拍计数，0..BT_UPLOAD_DIV */
 static uint32_t s_last_steps = 0xFFFFFFFFU; /* 上一次上报过的步数 */
 
-static volatile uint8_t s_text_mode  = BT_APP_MODE_FRAME; /* 发送格式：BT_APP_MODE_FRAME(默认)/TEXT */
+static volatile uint8_t s_text_mode  = BT_MODE_FRAME; /* 发送格式：BT_MODE_FRAME(默认)/TEXT */
 static volatile uint8_t s_text_temp  = 1U;                /* 1 = 文本行里带温度 TEMP                 */
 static volatile uint8_t s_text_steps = 1U;                /* 1 = 文本行里带步数 STEPS                */
 static uint32_t s_text_last_ms       = 0U;                /* 上一次发文本行的时刻(ms)，周期 4.5s     */
 static uint8_t s_text_suppress  = 0U;                     /* 1 = 正处在一帧二进制里                  */
 static uint8_t s_text_len       = 0U;                     /* s_text_line 里已拼好的字节数            */
-static char s_text_line[BT_APP_TEXT_LINE_MAX];            /* 收命令时的"行拼装"缓冲                  */
+static char s_text_line[BT_TEXT_LINE_MAX];            /* 收命令时的"行拼装"缓冲                  */
 static uint8_t s_fault_reported = 0U;                     /* 1 = 本次上电的故障现场已经上报过        */
 
 /* 链路活性 */
@@ -46,10 +46,10 @@ static volatile uint8_t s_remote_valid = 0U; /* 1 = 收到过且 s_remote 有效
 /* 上传开关 */
 static volatile uint8_t s_upload = 1U; /* 默认开 */
 
-static BtAppStats_t s_stats; /* 业务层统计 */
+static BtStats_t s_stats; /* 业务层统计 */
 
 /* 取业务统计结构体指针（只读，DEBUG 页显示用） */
-const BtAppStats_t* BtApp_GetStats(void)
+const BtStats_t* Bt_GetStats(void)
 {
         return &s_stats;
 }
@@ -97,12 +97,12 @@ static char* text_split_arg(char* line)
  */
 static void text_reply(const char* s)
 {
-        char line[BT_APP_TEXT_LINE_MAX];
+        char line[BT_TEXT_LINE_MAX];
         uint8_t n = (uint8_t)strlen(s);
 
-        if (n > (BT_APP_TEXT_LINE_MAX - 3U))
+        if (n > (BT_TEXT_LINE_MAX - 3U))
         {
-                n = (uint8_t)(BT_APP_TEXT_LINE_MAX - 3U);
+                n = (uint8_t)(BT_TEXT_LINE_MAX - 3U);
         }
 
         memcpy(line, s, n);
@@ -124,25 +124,25 @@ static void text_dispatch(char* line)
 
         if (strcmp(line, "STOP") == 0)
         {
-                BtApp_SetUpload(0U);
+                Bt_SetUpload(0U);
                 text_reply("OK STOP");
         }
         else if (strcmp(line, "SEND") == 0)
         {
                 if ((arg != NULL) && (strcmp(arg, "ON") == 0))
                 {
-                        BtApp_SetUpload(1U);
+                        Bt_SetUpload(1U);
                         text_reply("OK SEND ON");
                 }
                 else if ((arg != NULL) && (strcmp(arg, "OFF") == 0))
                 {
-                        BtApp_SetUpload(0U);
+                        Bt_SetUpload(0U);
                         text_reply("OK SEND OFF");
                 }
                 else if ((arg != NULL) && (strcmp(arg, "NOW") == 0))
                 {
-                        BtApp_SetUpload(1U);
-                        BtApp_SendTextNow();
+                        Bt_SetUpload(1U);
+                        Bt_SendTextNow();
                         text_reply("OK SEND NOW");
                 }
                 else
@@ -183,7 +183,7 @@ static void text_dispatch(char* line)
                 else if ((arg != NULL) &&
                          ((strcmp(arg, "CLR") == 0) || (strcmp(arg, "CLEAR") == 0)))
                 {
-                        app_steps_set(0U);
+                        steps_set(0U);
                         text_reply("OK STEPS 0");
                 }
                 else
@@ -194,19 +194,19 @@ static void text_dispatch(char* line)
         else if ((strcmp(line, "CLEAR") == 0) && (arg != NULL) &&
                  (strcmp(arg, "STEPS") == 0))
         {
-                app_steps_set(0U);
+                steps_set(0U);
                 text_reply("OK STEPS 0");
         }
         else if (strcmp(line, "MODE") == 0)
         {
                 if ((arg != NULL) && (strcmp(arg, "HEX") == 0))
                 {
-                        BtApp_SetTextMode(BT_APP_MODE_FRAME);
+                        Bt_SetTextMode(BT_MODE_FRAME);
                         text_reply("OK MODE HEX");
                 }
                 else if ((arg != NULL) && (strcmp(arg, "TEXT") == 0))
                 {
-                        BtApp_SetTextMode(BT_APP_MODE_TEXT);
+                        Bt_SetTextMode(BT_MODE_TEXT);
                         text_reply("OK MODE TEXT");
                 }
                 else
@@ -216,10 +216,10 @@ static void text_dispatch(char* line)
         }
         else if (strcmp(line, "STATUS") == 0)
         {
-                char buf[BT_APP_TEXT_LINE_MAX];
+                char buf[BT_TEXT_LINE_MAX];
 
                 snprintf(buf, sizeof(buf), "MODE %s SEND %s TEMP %s STEPS %s",
-                         (s_text_mode == BT_APP_MODE_TEXT) ? "TEXT" : "HEX",
+                         (s_text_mode == BT_MODE_TEXT) ? "TEXT" : "HEX",
                          (s_upload != 0U) ? "ON" : "OFF",
                          (s_text_temp != 0U) ? "ON" : "OFF",
                          (s_text_steps != 0U) ? "ON" : "OFF");
@@ -258,7 +258,7 @@ static void pack_sensor(const MPU6050_Data* d, uint8_t* p)
 
 /**
  * @brief  文本模式的周期节拍（taskBtTx 每 100 ms 调一次）
- * @note   周期由 BT_APP_TEXT_PERIOD_MS 决定（4.5 s)
+ * @note   周期由 BT_TEXT_PERIOD_MS 决定（4.5 s)
  */
 static void text_periodic(void)
 {
@@ -270,13 +270,13 @@ static void text_periodic(void)
                 return;
         }
 
-        if ((uint32_t)(now - s_text_last_ms) < BT_APP_TEXT_PERIOD_MS)
+        if ((uint32_t)(now - s_text_last_ms) < BT_TEXT_PERIOD_MS)
         {
                 return;
         }
 
         s_text_last_ms = now;
-        BtApp_SendTextNow();
+        Bt_SendTextNow();
 }
 
 /**
@@ -314,7 +314,7 @@ static void text_fmt_temp(char* dst, size_t cap, float temp)
  */
 static uint8_t text_make_line(char* dst, size_t cap)
 {
-        char body[BT_APP_TEXT_LINE_MAX - 4U];
+        char body[BT_TEXT_LINE_MAX - 4U];
         char tbuf[13];
         size_t n = 0U;
 
@@ -339,7 +339,7 @@ static uint8_t text_make_line(char* dst, size_t cap)
         {
                 snprintf(&body[n], sizeof(body) - n, "%sSTEPS %lu",
                          (n != 0U) ? " " : "",
-                         (unsigned long)app_steps_get());
+                         (unsigned long)steps_get());
                 n = strlen(body);
         }
 
@@ -456,19 +456,19 @@ static uint32_t epoch_from_time(const BtTime_t* t)
 }
 
 /* 业务层初始化 */
-void BtApp_Init(void)
+void Bt_Init(void)
 {
         s_upload            = 1U;
         s_remote_valid      = 0U;
         s_last_rx_ms        = HAL_GetTick();
         s_text_len       = 0U;
         s_text_suppress  = 0U;
-        app_alarm_init();
+        alarm_init();
         memset(&s_remote, 0, sizeof(s_remote));
         memset(&s_stats, 0, sizeof(s_stats));
 }
 
-void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
+void Bt_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
 {
         BtCmdMsg_t msg;
         uint8_t n;
@@ -501,7 +501,7 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
                                         s_epoch_base   = epoch;
                                         s_base_tick    = HAL_GetTick();
                                         s_time_synced  = 1U;
-                                        s_time_src     = BT_APP_TIME_SRC_HOST;
+                                        s_time_src     = BT_TIME_SRC_HOST;
                                         s_save_pending = 1U;
                                         taskEXIT_CRITICAL();
 
@@ -527,7 +527,7 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
                 case CMD_STEP_DATA: /* 0x02 步数 */
                         if ((data != NULL) && (len >= 4U))
                         {
-                                app_steps_set(bt_proto_get_u32le(data));
+                                steps_set(bt_proto_get_u32le(data));
                         }
                         else
                         {
@@ -538,7 +538,7 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
                 case CMD_SENSOR_DATA: /* 0x03 双向 */
                         if ((data != NULL) && (len == 1U))
                         {
-                                BtApp_SetUpload(data[0]); /* 主机控制上传开关 */
+                                Bt_SetUpload(data[0]); /* 主机控制上传开关 */
                         }
                         else if ((data != NULL) && (len >= 20U))
                         {
@@ -559,18 +559,18 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
 
                 case CMD_SET_ALARM: /* 0x04 闹钟：时, 分 */
                         if ((data != NULL) && (len >= 2U) &&
-                            (BtApp_SetAlarm(data[0], data[1]) == 0U))
+                            (Bt_SetAlarm(data[0], data[1]) == 0U))
                         {
                                 s_stats.bad_frames++; /* 时分越界：记坏帧，不改闹钟 */
                         }
                         break;
 
                 case CMD_DEV_STATUS: /* 0x05 查询状态：立刻回状态帧 */
-                        BtApp_SendStatus();
+                        Bt_SendStatus();
                         break;
 
                 case CMD_HOST_DIAG: /* 0x06 查询诊断：回 20 字节统计 */
-                        BtApp_SendDiag();
+                        Bt_SendDiag();
                         break;
 
                 default: /* 未知命令：记数，不影响链路 */
@@ -592,7 +592,7 @@ void BtApp_OnFrame(uint8_t cmd, const uint8_t* data, uint8_t len)
 }
 
 
-void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
+void Bt_OnRxText(const uint8_t* buf, uint16_t len)
 {
         uint16_t i;
 
@@ -642,7 +642,7 @@ void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
 
                 if ((b >= 0x20U) && (b <= 0x7EU)) /* 可见 ASCII */
                 {
-                        if (s_text_len < (uint8_t)(BT_APP_TEXT_LINE_MAX - 1U))
+                        if (s_text_len < (uint8_t)(BT_TEXT_LINE_MAX - 1U))
                         {
                                 s_text_line[s_text_len] = (char)b;
                                 s_text_len++;
@@ -660,7 +660,7 @@ void BtApp_OnRxText(const uint8_t* buf, uint16_t len)
 }
 
 /* 上报 20 字节传感器数据帧，上传已关闭时不发 */
-void BtApp_SendSensorFrame(const MPU6050_Data* d)
+void Bt_SendSensorFrame(const MPU6050_Data* d)
 {
         uint8_t payload[20];
 
@@ -681,11 +681,11 @@ void BtApp_SendSensorFrame(const MPU6050_Data* d)
 }
 
 /* 上报步数帧 */
-void BtApp_SendStepFrame(uint32_t steps)
+void Bt_SendStepFrame(uint32_t steps)
 {
         uint8_t sbuf[4];
 
-        BtApp_SetSteps(steps);
+        Bt_SetSteps(steps);
 
         bt_proto_put_u32le(sbuf, steps);
         if (bt_proto_send(CMD_STEP_DATA, sbuf, 4U) != 0U)
@@ -695,17 +695,17 @@ void BtApp_SendStepFrame(uint32_t steps)
 }
 
 /* 直接设置步数 */
-void BtApp_SetSteps(uint32_t steps)
+void Bt_SetSteps(uint32_t steps)
 {
-        app_steps_set(steps);
+        steps_set(steps);
 }
 
 /* 上报 4 字节状态帧：固件版本 / 芯片 ID / 上传开关 / MPU 是否就绪 */
-void BtApp_SendStatus(void)
+void Bt_SendStatus(void)
 {
         uint8_t st[4];
 
-        st[0] = BT_APP_FW_VERSION;                          /* 固件版本     */
+        st[0] = BT_FW_VERSION;                          /* 固件版本     */
         st[1] = mpu6050_diag.who_am_i;                      /* 芯片 ID      */
         st[2] = (s_upload != 0U) ? 1U : 0U;                 /* 上传开关     */
         st[3] = (mpu6050_diag.init_result == 0U) ? 1U : 0U; /* MPU 是否在线 */
@@ -724,12 +724,12 @@ static void put_u16be(uint8_t* p, uint16_t v)
 
 /* 上报 20 字节诊断帧（CMD_HOST_DIAG，上位机查询时回复：运行秒数/收帧/错帧/丢字节/
    发帧/丢帧/UART 错/I2C 错/I2C 恢复/剩余堆，） */
-void BtApp_SendDiag(void)
+void Bt_SendDiag(void)
 {
         const BspUartStats_t* u = bsp_uart_stats();
         const BspI2cStats_t* i  = bsp_i2c_stats();
         const BtProtoStats_t* p = bt_proto_stats();
-        uint8_t d[BT_APP_DIAG_LEN];
+        uint8_t d[BT_DIAG_LEN];
 
         put_u16be(&d[0], (uint16_t)((HAL_GetTick() / 1000U) & 0xFFFFU)); /* 运行秒数  */
         put_u16be(&d[2], (uint16_t)(p->rx_frames & 0xFFFFU));            /* 收帧数    */
@@ -742,7 +742,7 @@ void BtApp_SendDiag(void)
         put_u16be(&d[16], (uint16_t)(i->recover & 0xFFFFU));             /* I2C 恢复  */
         put_u16be(&d[18], (uint16_t)(xPortGetFreeHeapSize() & 0xFFFFU)); /* 空闲堆    */
 
-        bt_proto_send(CMD_HOST_DIAG, d, BT_APP_DIAG_LEN);
+        bt_proto_send(CMD_HOST_DIAG, d, BT_DIAG_LEN);
 }
 
 
@@ -807,7 +807,7 @@ static void time_from_epoch(uint32_t epoch, BtTime_t* t)
  * @brief 校验并设置时间（合法才接受）
  * @retval 1 = 接受，0 = 参数非法
  */
-uint8_t BtApp_SetTime(const BtTime_t* t)
+uint8_t Bt_SetTime(const BtTime_t* t)
 {
         uint32_t epoch;
 
@@ -827,7 +827,7 @@ uint8_t BtApp_SetTime(const BtTime_t* t)
         s_epoch_base   = epoch;
         s_base_tick    = HAL_GetTick();
         s_time_synced  = 1U;
-        s_time_src     = BT_APP_TIME_SRC_HOST;
+        s_time_src     = BT_TIME_SRC_HOST;
         s_save_pending = 1U;
         s_stats.time_syncs++; /* 和 0x01 一起计数：时间一共被设定过几次 */
         taskEXIT_CRITICAL();
@@ -838,7 +838,7 @@ uint8_t BtApp_SetTime(const BtTime_t* t)
 }
 
 /* 此刻是否处于振铃（显示任务据此出声/静音） */
-uint8_t BtApp_GetAlarmActive(void)
+uint8_t Bt_GetAlarmActive(void)
 {
         uint8_t v;
 
@@ -853,7 +853,7 @@ uint8_t BtApp_GetAlarmActive(void)
  * @brief 把当前时间换算成 BtTime_t（年/月/日/时/分/秒）
  * @retval 1 = 有效，0 = 未校准（结构体清零）
  */
-uint8_t BtApp_GetTime(BtTime_t* t)
+uint8_t Bt_GetTime(BtTime_t* t)
 {
         uint32_t epoch;
         uint32_t base_tick;
@@ -885,7 +885,7 @@ uint8_t BtApp_GetTime(BtTime_t* t)
  * @brief 取主机下发的远程传感器数据
  * @retval 1 = 数据有效，0 = 尚未收到
  */
-uint8_t BtApp_GetRemoteData(MPU6050_Data* out)
+uint8_t Bt_GetRemoteData(MPU6050_Data* out)
 {
         uint8_t valid;
 
@@ -903,26 +903,26 @@ uint8_t BtApp_GetRemoteData(MPU6050_Data* out)
 }
 
 /* 取当前步数 */
-uint32_t BtApp_GetSteps(void)
+uint32_t Bt_GetSteps(void)
 {
-        return app_steps_get();
+        return steps_get();
 }
 
-uint8_t BtApp_GetAlarm(uint8_t* hour, uint8_t* min)
+uint8_t Bt_GetAlarm(uint8_t* hour, uint8_t* min)
 {
-        return app_alarm_GetAlarm(hour,min);
+        return alarm_GetAlarm(hour,min);
 }
 
 /**
  * @brief  本地设置闹钟（菜单 ALARM SET 页与上位机 0x04 共用同一条通路）
  * @retval 1 = 已生效，0 = 时分越界
  */
-uint8_t BtApp_SetAlarm(uint8_t hour, uint8_t min)
+uint8_t Bt_SetAlarm(uint8_t hour, uint8_t min)
 {
-        return app_alarm_SetAlarm(hour,min);
+        return alarm_SetAlarm(hour,min);
 }
 
-void BtApp_SetUpload(uint8_t enable)
+void Bt_SetUpload(uint8_t enable)
 {
         uint8_t v = (enable != 0U) ? 1U : 0U;
 
@@ -943,7 +943,7 @@ void BtApp_SetUpload(uint8_t enable)
 }
 
 /* 取上传开关状态：1 = 上传中，0 = 已关闭 */
-uint8_t BtApp_GetUpload(void)
+uint8_t Bt_GetUpload(void)
 {
         uint8_t v;
 
@@ -954,8 +954,8 @@ uint8_t BtApp_GetUpload(void)
         return v;
 }
 
-/* 判断链路是否在线：距上次收到帧超过 BT_APP_LINK_TIMEOUT_MS(2 s) 即离线 */
-uint8_t BtApp_LinkOk(uint32_t now_ms)
+/* 判断链路是否在线：距上次收到帧超过 BT_LINK_TIMEOUT_MS(2 s) 即离线 */
+uint8_t Bt_LinkOk(uint32_t now_ms)
 {
         uint32_t last;
 
@@ -963,10 +963,10 @@ uint8_t BtApp_LinkOk(uint32_t now_ms)
         last = s_last_rx_ms;
         taskEXIT_CRITICAL();
 
-        return ((now_ms - last) < BT_APP_LINK_TIMEOUT_MS) ? 1U : 0U;
+        return ((now_ms - last) < BT_LINK_TIMEOUT_MS) ? 1U : 0U;
 }
 
-void BtApp_OnUploadTick(void)
+void Bt_OnUploadTick(void)
 {
         uint8_t payload[20];
         uint32_t steps;
@@ -981,7 +981,7 @@ void BtApp_OnUploadTick(void)
                 }
 
                 /* 文本模式不发帧 */
-                if ((s_text_mode == BT_APP_MODE_FRAME) && (s_last_sensor_valid != 0U))
+                if ((s_text_mode == BT_MODE_FRAME) && (s_last_sensor_valid != 0U))
                 {
                         pack_sensor(&s_last_sensor, payload);
                         if (bt_proto_send(CMD_SENSOR_DATA, payload, 20U) != 0U)
@@ -992,13 +992,13 @@ void BtApp_OnUploadTick(void)
         }
 
         /* 步数变化时单独上报一次 */
-        steps = app_steps_get();
+        steps = steps_get();
         if (steps != s_last_steps)
         {
                 uint8_t sbuf[4];
 
                 bt_proto_put_u32le(sbuf, steps);
-                if ((s_text_mode == BT_APP_MODE_FRAME) && (s_last_steps != 0xFFFFFFFFU) &&
+                if ((s_text_mode == BT_MODE_FRAME) && (s_last_steps != 0xFFFFFFFFU) &&
                     (bt_proto_send(CMD_STEP_DATA, sbuf, 4U) != 0U))
                 {
                         s_stats.step_sent++;
@@ -1008,18 +1008,18 @@ void BtApp_OnUploadTick(void)
 
         /* 每 10 个节拍发状态 */
         s_upload_div++;
-        if (s_upload_div >= BT_APP_UPLOAD_DIV)
+        if (s_upload_div >= BT_UPLOAD_DIV)
         {
                 s_upload_div = 0U;
-                if (s_text_mode == BT_APP_MODE_FRAME)
+                if (s_text_mode == BT_MODE_FRAME)
                 {
-                        BtApp_SendStatus();
+                        Bt_SendStatus();
                 }
         }
 
-        /* 4 人可读文本模式：每 BT_APP_TEXT_PERIOD_MS 发一行文本，
+        /* 4 人可读文本模式：每 BT_TEXT_PERIOD_MS 发一行文本，
               帧模式下 text_periodic() 不会被调用 */
-        if (s_text_mode == BT_APP_MODE_TEXT)
+        if (s_text_mode == BT_MODE_TEXT)
         {
                 text_periodic();
         }
@@ -1030,8 +1030,8 @@ void BtApp_OnUploadTick(void)
  */
 static void text_send_fault(void)
 {
-        const FaultInfo_t* f = AppFault_GetInfo();
-        char line[BT_APP_TEXT_LINE_MAX];
+        const FaultInfo_t* f = Fault_GetInfo();
+        char line[BT_TEXT_LINE_MAX];
         int n;
 
         if ((f == NULL) || (f->valid == 0U))
@@ -1060,9 +1060,9 @@ static void text_send_fault(void)
 }
 
 /* 立刻发一行文本，上传已关闭时不发 */
-void BtApp_SendTextNow(void)
+void Bt_SendTextNow(void)
 {
-        char line[BT_APP_TEXT_LINE_MAX] = {0};
+        char line[BT_TEXT_LINE_MAX] = {0};
         uint8_t n;
 
         if (s_upload == 0U)
@@ -1071,7 +1071,7 @@ void BtApp_SendTextNow(void)
         }
 
         /* 上次复位前崩过：先把错误信息发送给上位机，随后照常发数据行 */
-        if ((s_fault_reported == 0U) && (AppFault_GetInfo()->valid != 0U))
+        if ((s_fault_reported == 0U) && (Fault_GetInfo()->valid != 0U))
         {
                 s_fault_reported = 1U;
                 text_send_fault();
@@ -1090,9 +1090,9 @@ void BtApp_SendTextNow(void)
 }
 
 /* 设置发送格式 */
-void BtApp_SetTextMode(uint8_t mode)
+void Bt_SetTextMode(uint8_t mode)
 {
-        uint8_t m = (mode == BT_APP_MODE_TEXT) ? BT_APP_MODE_TEXT : BT_APP_MODE_FRAME;
+        uint8_t m = (mode == BT_MODE_TEXT) ? BT_MODE_TEXT : BT_MODE_FRAME;
 
         taskENTER_CRITICAL();
         s_text_mode = m;
@@ -1100,14 +1100,14 @@ void BtApp_SetTextMode(uint8_t mode)
 
         s_text_last_ms = HAL_GetTick();
 
-        if (m == BT_APP_MODE_TEXT)
+        if (m == BT_MODE_TEXT)
         {
-                BtApp_SendTextNow(); /* 先发一行，用于确认切换生效 */
+                Bt_SendTextNow(); /* 先发一行，用于确认切换生效 */
         }
 }
 
-/* 取当前发送格式（BT_APP_MODE_FRAME / BT_APP_MODE_TEXT） */
-uint8_t BtApp_GetTextMode(void)
+/* 取当前发送格式（BT_MODE_FRAME / BT_MODE_TEXT） */
+uint8_t Bt_GetTextMode(void)
 {
         return s_text_mode;
 }
@@ -1117,7 +1117,7 @@ uint8_t BtApp_GetTextMode(void)
  * @note 计算原理，用tick数/1000U得到运行秒数+基准秒数
  * @retval 1 = 有效（*epoch_now 有值），0 = 时钟还没校准
  */
-uint8_t BtApp_GetEpochNow(uint32_t* epoch_now)
+uint8_t Bt_GetEpochNow(uint32_t* epoch_now)
 {
         /* 临时变量，存放基准秒数 */
         uint32_t epoch;
@@ -1169,7 +1169,7 @@ static void time_persist_tick(void)
         s_brownout_pending = 0U;
         taskEXIT_CRITICAL();
 
-        if (BtApp_GetEpochNow(&epoch_now) == 0U)
+        if (Bt_GetEpochNow(&epoch_now) == 0U)
         {
                 return; /* 时钟还没有基准：不写 */
         }
@@ -1191,12 +1191,12 @@ static void time_persist_tick(void)
 * @brief 每秒处理:闹钟到点判断,时间写入
 * @retval 1 = 本拍刚进入振铃
 */
-uint8_t BtApp_OnHousekeeping(void)
+uint8_t Bt_OnHousekeeping(void)
 {
         /* 闹钟振铃次数 */
         uint8_t alarm_count = 0;
         /* 1 = 本拍刚刚进入振铃 */
-        uint8_t hit = app_alarm_houseKeeping(&alarm_count);
+        uint8_t hit = alarm_houseKeeping(&alarm_count);
         s_stats.alarm_hits+=alarm_count;
 
         /* 时间写入：定时到点、以及对时/设时后待保存，都在这一拍里做 */
@@ -1205,8 +1205,8 @@ uint8_t BtApp_OnHousekeeping(void)
         return hit;
 }
 
-/* 取当前时间来源（BT_APP_TIME_SRC_xxx），供界面显示 */
-uint8_t BtApp_GetTimeSource(void)
+/* 取当前时间来源（BT_TIME_SRC_xxx），供界面显示 */
+uint8_t Bt_GetTimeSource(void)
 {
         uint8_t src;
 
@@ -1218,7 +1218,7 @@ uint8_t BtApp_GetTimeSource(void)
 }
 
 /* 取时间记录的来源标志（掉电写入 PVD / 普通写入） */
-uint8_t BtApp_GetTimeOrigin(void)
+uint8_t Bt_GetTimeOrigin(void)
 {
         TimeStoreInfo_t info;
 
@@ -1229,7 +1229,7 @@ uint8_t BtApp_GetTimeOrigin(void)
 
 /* 取时间存储统计：*saves 写盘次数、*erases 擦页次数、*age_s 最近记录距今秒数；
    任一指针可为 NULL；存储为空时 *age_s = 0xFFFFFFFF 并返回 0 */
-uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s)
+uint8_t Bt_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s)
 {
         TimeStoreInfo_t info;
         uint32_t now = 0U;
@@ -1257,7 +1257,7 @@ uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s)
 
         if (age_s != NULL)
         {
-                if ((BtApp_GetEpochNow(&now) != 0U) && (now >= info.epoch))
+                if ((Bt_GetEpochNow(&now) != 0U) && (now >= info.epoch))
                 {
                         *age_s = now - info.epoch;
                 }
@@ -1272,7 +1272,7 @@ uint8_t BtApp_GetStoreInfo(uint32_t* saves, uint32_t* erases, uint32_t* age_s)
 
 /* 掉电处理（PVD 中断里调用）：把当前时间按 BROWNOUT 标志立即写一条 Flash 记录；
    若正好在写盘（s_store_busy）则只置 pending，等本次写盘结束后补写 */
-void BtApp_OnBrownout(void)
+void Bt_OnBrownout(void)
 {
         TimeStoreInfo_t before;
         TimeStoreInfo_t after;
@@ -1314,10 +1314,10 @@ void BtApp_OnBrownout(void)
 /**
  * @brief  把时钟设到一个 epoch 上（内部用，不做范围校验）
  * @param  epoch        自 2000-01-01 的秒数（0 是合法值）
- * @param  src          BT_APP_TIME_SRC_xxx，供 UI / 诊断显示
+ * @param  src          BT_TIME_SRC_xxx，供 UI / 诊断显示
  * @param  save_pending 1 = 请求尽快落盘（对时 / 设时）
  */
-static void time_apply(uint32_t epoch, uint8_t src, uint8_t save_pending)
+static void time_ly(uint32_t epoch, uint8_t src, uint8_t save_pending)
 {
         taskENTER_CRITICAL();
         s_epoch_base  = epoch;
@@ -1336,7 +1336,7 @@ static void time_apply(uint32_t epoch, uint8_t src, uint8_t save_pending)
  * @param  power_on_reset 1 = 本次启动是上电/复位
  * @retval 1 = 用的是 Flash 恢复的时间，0 = 用的是预设时间
  */
-uint8_t BtApp_BootTime(uint8_t power_on_reset)
+uint8_t Bt_BootTime(uint8_t power_on_reset)
 {
         uint32_t epoch     = 0U;
         uint8_t from_store = 0U;
@@ -1350,25 +1350,25 @@ uint8_t BtApp_BootTime(uint8_t power_on_reset)
 
         if (from_store != 0U)
         {
-                time_apply(epoch, BT_APP_TIME_SRC_FLASH, 0U);
+                time_ly(epoch, BT_TIME_SRC_FLASH, 0U);
                 s_stats.time_restores++;
         }
         else
         {
                 BtTime_t preset;
 
-                preset.year     = APP_TIME_PRESET_YEAR;
-                preset.mon      = APP_TIME_PRESET_MON;
-                preset.day      = APP_TIME_PRESET_DAY;
-                preset.hour     = APP_TIME_PRESET_HOUR;
-                preset.min      = APP_TIME_PRESET_MIN;
-                preset.sec      = APP_TIME_PRESET_SEC;
+                preset.year     = _TIME_PRESET_YEAR;
+                preset.mon      = _TIME_PRESET_MON;
+                preset.day      = _TIME_PRESET_DAY;
+                preset.hour     = _TIME_PRESET_HOUR;
+                preset.min      = _TIME_PRESET_MIN;
+                preset.sec      = _TIME_PRESET_SEC;
                 preset.week     = 0U;
                 preset.reserved = 0U;
 
                 epoch = epoch_from_time(&preset);
 
-                time_apply(epoch, BT_APP_TIME_SRC_PRESET, 0U);
+                time_ly(epoch, BT_TIME_SRC_PRESET, 0U);
                 s_stats.time_presets++;
         }
 

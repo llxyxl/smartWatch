@@ -109,14 +109,14 @@ int main(void)
   /* USER CODE BEGIN 2 */
         Fault_Load();
         bsp_i2c_init();
-        app_input_init();
+        input_init();
         ssd1306_Init();
         MPU6050_Init();
-        app_ui_init();
+        ui_init();
         HAL_IWDG_Refresh(&hiwdg);
         MPU6050_CalibrateGyro();
         HAL_IWDG_Refresh(&hiwdg);
-        app_steps_init();
+        steps_init();
         Bluetooth_Init();
         Monitor_Init();
         HAL_IWDG_Refresh(&hiwdg);

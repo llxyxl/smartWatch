@@ -15,8 +15,8 @@
  */
 void Bluetooth_Init(void)
 {
-        BtApp_Init();                 /* 业务状态复位 */
-        bt_proto_init(BtApp_OnFrame); /* 注册命令回调以及复位解析状态机  */
+        Bt_Init();                 /* 业务状态复位 */
+        bt_proto_init(Bt_OnFrame); /* 注册命令回调以及复位解析状态机  */
         bsp_uart_init();              /* 建 stream buffer以及启动接收    */
 }
 
@@ -45,7 +45,7 @@ void Bluetooth_ProcessReceived(void)
 
         if (n > 0U)
         {
-                BtApp_OnRxText(chunk, (uint16_t)n);
+                Bt_OnRxText(chunk, (uint16_t)n);
                 bt_proto_feed(chunk, (uint16_t)n);
         }
         else if (bt_proto_is_idle() == 0U)

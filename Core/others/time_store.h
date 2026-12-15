@@ -35,7 +35,7 @@
 #define TIME_STORE_FLAG_BROWNOUT 0x01U
 
 /* 上电复位标志位 */
-#define APP_RESET_FLAG_POR 0x08U
+#define RESET_FLAG_POR 0x08U
 
 /* 状态快照 */
 typedef struct

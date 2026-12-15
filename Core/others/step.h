@@ -6,17 +6,17 @@
 
 /* 可调参数 */
 /* 计步采样周期 20ms */
-#define APP_STEPS_SAMPLE_PERIOD_MS 20U
+#define STEPS_SAMPLE_PERIOD_MS 20U
 /* 一阶低通系数，越小越平滑、越迟钝 */
-#define APP_STEPS_LPF_ALPHA 0.10f
+#define STEPS_LPF_ALPHA 0.10f
 /* 每50个点更新一次计步的阈值 */
-#define APP_STEPS_WIN_SAMPLES 50U
+#define STEPS_WIN_SAMPLES 50U
 /* 窗口幅度门限（g）：max - min 小于它说明这一轮没有抬脚，判为静止 */
-#define APP_STEPS_MIN_AMP_G 0.15f
+#define STEPS_MIN_AMP_G 0.15f
 /* 最小步间隔（ms） */
-#define APP_STEPS_MIN_INTERVAL_MS 200U
+#define STEPS_MIN_INTERVAL_MS 200U
 /* 一步的峰值到高点后的回落等待时间，超时说明这不是一步 */
-#define APP_STEPS_PEAK_TIMEOUT_MS 600U
+#define STEPS_PEAK_TIMEOUT_MS 600U
 
 /**
  * @brief 计步器内部状态
@@ -37,18 +37,18 @@ typedef struct
         uint8_t thr_valid;         /* 1 = 阈值已学到（可以计步）        */
         uint8_t phase;             /* 0 = 等上升沿，1 = 等回落          */
         uint8_t still;             /* 1 = 本窗口幅度不足，判静止        */
-} AppStepsInfo_t;
+} StepsInfo_t;
 
-void app_steps_init(void);
+void steps_init(void);
 
-uint8_t app_steps_update(const MPU6050_Data* d, uint32_t now_ms);
+uint8_t steps_update(const MPU6050_Data* d, uint32_t now_ms);
 
-uint32_t app_steps_get(void);
+uint32_t steps_get(void);
 
-void app_steps_set(uint32_t steps);
+void steps_set(uint32_t steps);
 
-void app_steps_info(AppStepsInfo_t* out);
+void steps_info(StepsInfo_t* out);
 
-uint8_t app_steps_is_still(void);
+uint8_t steps_is_still(void);
 
 #endif //SMARTWATCH_STEP_H

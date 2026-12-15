@@ -84,7 +84,7 @@ void Fault_Load(void)
         s_info.valid = 1U;
 }
 
-const FaultInfo_t* AppFault_GetInfo(void)
+const FaultInfo_t* Fault_GetInfo(void)
 {
         return &s_info;
 }

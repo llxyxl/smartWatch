@@ -97,7 +97,7 @@ void Fault_Load(void);
 /**
  * @brief  取故障现场快照（永不为 NULL）
  */
-const FaultInfo_t* AppFault_GetInfo(void);
+const FaultInfo_t* Fault_GetInfo(void);
 
 /**
  * @brief  丢掉 BKP 里的现场（调试用；也会把内部快照清成"无故障"）

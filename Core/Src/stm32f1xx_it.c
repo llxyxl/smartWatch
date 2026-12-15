@@ -54,14 +54,14 @@
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 #if !(defined(__CC_ARM) && (__ARMCC_VERSION < 6000000))
-#define APP_FAULT_STUB(name, kind)                                             \
+#define FAULT_STUB(name, kind)                                             \
   __attribute__((naked, used)) void name(void) {                               \
     __asm volatile("tst lr, #4        \n"                                      \
                    "ite eq            \n"                                      \
                    "mrseq r0, msp     \n"                                      \
                    "mrsne r0, psp     \n"                                      \
                    "movs r1, #" #kind "\n"                                     \
-                   "b app_fault_entry \n");                                    \
+                   "b fault_entry \n");                                    \
   }
 #endif
 /* USER CODE END 0 */
@@ -263,7 +263,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
         if (GPIO_Pin == GPIO_PIN_10)
         {
-                app_input_button_isr();
+                input_button_isr();
         }
 }
 /* USER CODE END 1 */

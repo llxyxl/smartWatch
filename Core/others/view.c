@@ -9,7 +9,7 @@ extern uint8_t debug_sub;
 /**
  * @brief  ATTITUDE 页：pitch / roll / yaw（度）
  */
-void view_attitude(const AppUiModel_t* m)
+void view_attitude(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -37,24 +37,24 @@ void view_attitude(const AppUiModel_t* m)
 /**
  * @brief  NOW 页：当前时间/日期
  */
-void view_time_now(const AppUiModel_t* m)
+void view_time_now(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
 
         ui_line(0U, "TIME NOW");
 
-        switch (BtApp_GetTimeSource())
+        switch (Bt_GetTimeSource())
         {
-                case BT_APP_TIME_SRC_FLASH:
-                        ui_line(2U, ((BtApp_GetTimeOrigin() & TIME_STORE_FLAG_BROWNOUT) != 0U)
+                case BT_TIME_SRC_FLASH:
+                        ui_line(2U, ((Bt_GetTimeOrigin() & TIME_STORE_FLAG_BROWNOUT) != 0U)
                                         ? "SRC FLASH PVD"
                                         : "SRC FLASH");
                         break;
-                case BT_APP_TIME_SRC_PRESET:
+                case BT_TIME_SRC_PRESET:
                         ui_line(2U, "SRC PRESET");
                         break;
-                case BT_APP_TIME_SRC_HOST:
+                case BT_TIME_SRC_HOST:
                         ui_line(2U, "SRC HOST");
                         break;
                 default:
@@ -69,7 +69,7 @@ void view_time_now(const AppUiModel_t* m)
                 /* 最新记录距现在的秒数 */
                 uint32_t age = 0U;
 
-                if (BtApp_GetStoreInfo(&saves, &erases, &age) != 0U)
+                if (Bt_GetStoreInfo(&saves, &erases, &age) != 0U)
                 {
                         unsigned long n = (unsigned long)(saves % 1000U);
 
@@ -125,7 +125,7 @@ void view_time_now(const AppUiModel_t* m)
 /**
  * @brief  DATE 页：年月日 + 星期
  */
-void view_time_date(const AppUiModel_t* m)
+void view_time_date(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -153,7 +153,7 @@ void view_time_date(const AppUiModel_t* m)
 /**
  * @brief  STEPS 页：计步统计
  */
-void view_step_stat(const AppUiModel_t* m)
+void view_step_stat(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -185,7 +185,7 @@ void view_step_stat(const AppUiModel_t* m)
 /**
  * @brief  ACCEL 页：三轴加速度（g）
  */
-void view_accel(const AppUiModel_t* m)
+void view_accel(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -213,7 +213,7 @@ void view_accel(const AppUiModel_t* m)
 /**
  * @brief  TEMP 页：芯片温度（degC）
  */
-void view_temp(const AppUiModel_t* m)
+void view_temp(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -241,7 +241,7 @@ void view_temp(const AppUiModel_t* m)
 /**
  * @brief  SPORT-STEPS 页：步数
  */
-void view_sport_steps(const AppUiModel_t* m)
+void view_sport_steps(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -259,12 +259,12 @@ void view_sport_steps(const AppUiModel_t* m)
 /**
  * @brief  DIST 页：总距离 = 步数 x 步幅
  */
-void view_sport_dist(const AppUiModel_t* m)
+void view_sport_dist(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
         /* 总距离（厘米） */
-        uint32_t cm = m->steps * APP_UI_STRIDE_CM;
+        uint32_t cm = m->steps * UI_STRIDE_CM;
 
         ui_line(0U, "SPORT DIST");
 
@@ -272,7 +272,7 @@ void view_sport_dist(const AppUiModel_t* m)
                  (unsigned long)(cm / 100U), (unsigned long)((cm % 100U) / 10U));
         ui_line(1U, buf);
 
-        snprintf(buf, sizeof(buf), "%lu cm/step", (unsigned long)APP_UI_STRIDE_CM);
+        snprintf(buf, sizeof(buf), "%lu cm/step", (unsigned long)UI_STRIDE_CM);
         ui_line(3U, buf);
 
         snprintf(buf, sizeof(buf), "FROM %lu STEPS", (unsigned long)m->steps);
@@ -283,11 +283,11 @@ void view_sport_dist(const AppUiModel_t* m)
 /**
  * @brief  KCAL 页：按步数估算消耗
  */
-void view_sport_kcal(const AppUiModel_t* m)
+void view_sport_kcal(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
-        uint32_t c100 = (m->steps * APP_UI_KCAL_PER_STEP_MILLI) / 10U;
+        uint32_t c100 = (m->steps * UI_KCAL_PER_STEP_MILLI) / 10U;
 
         ui_line(0U, "SPORT KCAL");
 
@@ -303,7 +303,7 @@ void view_sport_kcal(const AppUiModel_t* m)
 
 
 /**
- * @brief  TIME SET 页：年/月/日/时/分 5 个字段 + 光标，确认后 BtApp_SetTime()
+ * @brief  TIME SET 页：年/月/日/时/分 5 个字段 + 光标，确认后 Bt_SetTime()
  */
 void view_time_edit(void)
 {
@@ -324,19 +324,19 @@ void view_time_edit(void)
 
         ui_line(0U, "TIME SET");
 
-        ui_field_text(f0, cur, APP_UI_TF_YEAR, (unsigned int)time_edit.year);
-        ui_field_text(f1, cur, APP_UI_TF_MON, (unsigned int)time_edit.mon);
-        ui_field_text(f2, cur, APP_UI_TF_DAY, (unsigned int)time_edit.day);
+        ui_field_text(f0, cur, UI_TF_YEAR, (unsigned int)time_edit.year);
+        ui_field_text(f1, cur, UI_TF_MON, (unsigned int)time_edit.mon);
+        ui_field_text(f2, cur, UI_TF_DAY, (unsigned int)time_edit.day);
         snprintf(buf, sizeof(buf), "%s-%s-%s", f0, f1, f2);
         ui_line(1U, buf);
 
-        ui_field_text(f3, cur, APP_UI_TF_HOUR, (unsigned int)time_edit.hour);
-        ui_field_text(f4, cur, APP_UI_TF_MIN, (unsigned int)time_edit.min);
+        ui_field_text(f3, cur, UI_TF_HOUR, (unsigned int)time_edit.hour);
+        ui_field_text(f4, cur, UI_TF_MIN, (unsigned int)time_edit.min);
         snprintf(buf, sizeof(buf), "%s:%s", f3, f4);
         ui_line(3U, buf);
 
         snprintf(buf, sizeof(buf), "FIELD %u/%u", (unsigned int)(cur + 1U),
-                 (unsigned int)APP_UI_TF_COUNT);
+                 (unsigned int)UI_TF_COUNT);
         ui_line(5U, buf);
 }
 
@@ -361,16 +361,16 @@ void view_alarm_edit(void)
 
         ui_line(0U, "ALARM SET");
 
-        ui_field_text(f0, cur, APP_UI_AF_HOUR, (unsigned int)alarm_edit_hour);
-        ui_field_text(f1, cur, APP_UI_AF_MIN, (unsigned int)alarm_edit_min);
+        ui_field_text(f0, cur, UI_AF_HOUR, (unsigned int)alarm_edit_hour);
+        ui_field_text(f1, cur, UI_AF_MIN, (unsigned int)alarm_edit_min);
         snprintf(buf, sizeof(buf), "    %s : %s", f0, f1);
         ui_line(2U, buf);
 
         snprintf(buf, sizeof(buf), "FIELD %u/%u", (unsigned int)(cur + 1U),
-                 (unsigned int)APP_UI_AF_COUNT);
+                 (unsigned int)UI_AF_COUNT);
         ui_line(4U, buf);
 
-        if (BtApp_GetAlarm(&set_hour, &set_min) != 0U)
+        if (Bt_GetAlarm(&set_hour, &set_min) != 0U)
         {
                 snprintf(buf, sizeof(buf), "ARMED %02u:%02u",
                          (unsigned int)set_hour, (unsigned int)set_min);
@@ -387,17 +387,17 @@ void view_alarm_edit(void)
 /**
  * @brief  BT MODE 页：上传格式与文本内容开关
  */
-void view_bt_mode(const AppUiModel_t* m)
+void view_bt_mode(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
         /* 文本行周期(ms) */
-        uint32_t period = BT_APP_TEXT_PERIOD_MS;
+        uint32_t period = BT_TEXT_PERIOD_MS;
 
         ui_line(0U, "BT MODE");
 
         snprintf(buf, sizeof(buf), "FORMAT %s",
-                 (BtApp_GetTextMode() == BT_APP_MODE_TEXT) ? "TEXT" : "HEX");
+                 (Bt_GetTextMode() == BT_MODE_TEXT) ? "TEXT" : "HEX");
         ui_line(1U, buf);
 
         snprintf(buf, sizeof(buf), "SEND   %lu.%lu s",
@@ -424,7 +424,7 @@ void view_brightness(void)
         /* 循环下标 */
         uint8_t i;
         uint8_t n  = (uint8_t)s_item_cur;
-        uint8_t on = (uint8_t)(((uint32_t)(n + 1U) * 10U) / (uint32_t)APP_UI_BRIGHT_LEVELS);
+        uint8_t on = (uint8_t)(((uint32_t)(n + 1U) * 10U) / (uint32_t)UI_BRIGHT_LEVELS);
 
         for (i = 0U; i < 10U; i++)
         {
@@ -435,7 +435,7 @@ void view_brightness(void)
         ui_line(0U, "BRIGHTNESS");
 
         snprintf(buf, sizeof(buf), "LEVEL %u/%u",
-                 (unsigned int)(n + 1U), (unsigned int)APP_UI_BRIGHT_LEVELS);
+                 (unsigned int)(n + 1U), (unsigned int)UI_BRIGHT_LEVELS);
         ui_line(1U, buf);
 
         snprintf(buf, sizeof(buf), "[%s]", bar);
@@ -470,16 +470,16 @@ void view_vbat(void)
 }
 
 /**
- * @brief  FW VER 页：固件版本号(BT_APP_FW_VERSION)
+ * @brief  FW VER 页：固件版本号(BT_FW_VERSION)
  */
-void view_fw_ver(const AppUiModel_t* m)
+void view_fw_ver(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];
 
         ui_line(0U, "FIRMWARE");
 
-        snprintf(buf, sizeof(buf), "BT APP 0x%02X", (unsigned int)BT_APP_FW_VERSION);
+        snprintf(buf, sizeof(buf), "BT  0x%02X", (unsigned int)BT_FW_VERSION);
         ui_line(1U, buf);
 
         snprintf(buf, sizeof(buf), "UPTIME %lu s", (unsigned long)m->uptime_s);
@@ -500,12 +500,12 @@ void view_bt_mac(void)
 /**
  * @brief  DEBUG 页：7 个子页轮播
  */
-void view_debug(const AppUiModel_t* m)
+void view_debug(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[24];
         /* 故障现场快照（永不为 NULL） */
-        const FaultInfo_t* f = AppFault_GetInfo();
+        const FaultInfo_t* f = Fault_GetInfo();
 
         if (m->stats == NULL)
         {
@@ -576,21 +576,21 @@ void view_debug(const AppUiModel_t* m)
                 case 4U:
                         ui_line(0U, "DEBUG 5/7 TS");
                         snprintf(buf, sizeof(buf), "SAV%lu ERS%lu BAD%lu",
-                                 (unsigned long)BtApp_GetStats()->time_saves,
-                                 (unsigned long)BtApp_GetStats()->time_erases,
-                                 (unsigned long)BtApp_GetStats()->time_bad);
+                                 (unsigned long)Bt_GetStats()->time_saves,
+                                 (unsigned long)Bt_GetStats()->time_erases,
+                                 (unsigned long)Bt_GetStats()->time_bad);
                         ui_line(2U, buf);
 
                         snprintf(buf, sizeof(buf), "WER%lu RST%lu PRE%lu",
-                                 (unsigned long)BtApp_GetStats()->time_save_errs,
-                                 (unsigned long)BtApp_GetStats()->time_restores,
-                                 (unsigned long)BtApp_GetStats()->time_presets);
+                                 (unsigned long)Bt_GetStats()->time_save_errs,
+                                 (unsigned long)Bt_GetStats()->time_restores,
+                                 (unsigned long)Bt_GetStats()->time_presets);
                         ui_line(4U, buf);
 
                         snprintf(buf, sizeof(buf), "BRN%lu OK%lu ORG %s",
-                                 (unsigned long)BtApp_GetStats()->time_brownouts,
-                                 (unsigned long)BtApp_GetStats()->time_brownout_saves,
-                                 ((BtApp_GetTimeOrigin() & TIME_STORE_FLAG_BROWNOUT) != 0U) ? "PVD" : "TICK");
+                                 (unsigned long)Bt_GetStats()->time_brownouts,
+                                 (unsigned long)Bt_GetStats()->time_brownout_saves,
+                                 ((Bt_GetTimeOrigin() & TIME_STORE_FLAG_BROWNOUT) != 0U) ? "PVD" : "TICK");
                         ui_line(6U, buf);
                         break;
 
@@ -665,7 +665,7 @@ void view_debug(const AppUiModel_t* m)
 /**
  * @brief  BT PAIR 页：显示链路是否在线、上传开关状态
  */
-void view_bt_pair(const AppUiModel_t* m)
+void view_bt_pair(const UiModel_t* m)
 {
         /* 行文本缓冲 */
         char buf[40];

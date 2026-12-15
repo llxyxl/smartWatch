@@ -53,12 +53,12 @@ extern "C" {
                        EVT_ALIVE_MENU | EVT_ALIVE_BTRX | EVT_ALIVE_BTTX) /* 所有事件位 */
 
 
-#define APP_TICK_PERIOD_MS 100U   /* swTimerBtUpload     */
-#define APP_HOUSEKEEPING_MS 1000U /* swTimerHousekeeping */
+#define TICK_PERIOD_MS 100U   /* swTimerBtUpload     */
+#define HOUSEKEEPING_MS 1000U /* swTimerHousekeeping */
 /**
  * @brief  直接设定累计步数
  */
-void app_steps_set(uint32_t steps);
+void steps_set(uint32_t steps);
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/

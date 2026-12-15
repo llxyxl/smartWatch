@@ -507,7 +507,7 @@ void TimeStore_GetInfo(TimeStoreInfo_t* out)
  */
 void TimeStore_time_boot(void)
 {
-        BtApp_BootTime((uint8_t)(((s_boot_flags & APP_RESET_FLAG_POR) != 0U) ? 1U : 0U));
+        Bt_BootTime((uint8_t)(((s_boot_flags & RESET_FLAG_POR) != 0U) ? 1U : 0U));
 }
 
 /**
@@ -550,7 +550,7 @@ void TimeStore_BrownOut_isr(void)
                 return;
         }
 
-        BtApp_OnBrownout();
+        Bt_OnBrownout();
 }
 
 

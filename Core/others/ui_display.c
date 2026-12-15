@@ -12,7 +12,7 @@ extern uint32_t beep_next_ms;
 BtTime_t time_edit;
 
 /* 当前菜单层级：ROOT 一级 / SUB 二级 / ITEM 具体页面 */
-static AppUiLevel_t s_level = APP_UI_LEVEL_ROOT;
+static UiLevel_t s_level = UI_LEVEL_ROOT;
 /* 一级菜单光标位置 */
 static uint8_t s_root_cur = 0U;
 /* 当前二级菜单下标（s_subs[] 的下标） */
@@ -23,10 +23,10 @@ static uint8_t s_sub_cur = 0U;
 static uint8_t s_list_top = 0U;
 /* 具体页面里的字段光标 */
 uint8_t s_item_cur = 0U;
-/* 当前亮度档（0 .. APP_UI_BRIGHT_LEVELS-1） */
-static uint8_t s_bright_level = APP_UI_BRIGHT_DEFAULT;
+/* 当前亮度档（0 .. UI_BRIGHT_LEVELS-1） */
+static uint8_t s_bright_level = UI_BRIGHT_DEFAULT;
 /* 进入亮度编辑前的档位 */
-static uint8_t s_bright_saved = APP_UI_BRIGHT_DEFAULT;
+static uint8_t s_bright_saved = UI_BRIGHT_DEFAULT;
 /* 1 = 亮度改过 */
 static uint8_t s_bright_dirty = 1U;
 /* DEBUG 页当前子页下标 */
@@ -35,55 +35,55 @@ uint8_t debug_sub = 0U;
 static uint32_t s_debug_swap_ms = 0U;
 
 /* 1.TIME 的项表 */
-static const AppUiItem_t s_items_time[] = {
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_TIME_NOW, "NOW"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_TIME_DATE, "DATE"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_STEP_STAT, "STEPS"},
+static const UiItem_t s_items_time[] = {
+        {UI_ITEM_INFO, UI_VIEW_TIME_NOW, "NOW"},
+        {UI_ITEM_INFO, UI_VIEW_TIME_DATE, "DATE"},
+        {UI_ITEM_INFO, UI_VIEW_STEP_STAT, "STEPS"},
 };
 
 /* 2.SENSOR 的项表 */
-static const AppUiItem_t s_items_sensor[] = {
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_ATTITUDE, "ATTITUDE"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_ACCEL, "ACCEL"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_TEMP, "TEMP"},
+static const UiItem_t s_items_sensor[] = {
+        {UI_ITEM_INFO, UI_VIEW_ATTITUDE, "ATTITUDE"},
+        {UI_ITEM_INFO, UI_VIEW_ACCEL, "ACCEL"},
+        {UI_ITEM_INFO, UI_VIEW_TEMP, "TEMP"},
 };
 
 /* 3.SPORT 的项表 */
-static const AppUiItem_t s_items_sport[] = {
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_SPORT_STEPS, "STEPS"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_SPORT_DIST, "DIST"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_SPORT_KCAL, "KCAL"},
+static const UiItem_t s_items_sport[] = {
+        {UI_ITEM_INFO, UI_VIEW_SPORT_STEPS, "STEPS"},
+        {UI_ITEM_INFO, UI_VIEW_SPORT_DIST, "DIST"},
+        {UI_ITEM_INFO, UI_VIEW_SPORT_KCAL, "KCAL"},
 };
 
 /* 4.SETTINGS 的项表（EDIT / TOGGLE / ACTION 三种可操作项） */
-static const AppUiItem_t s_items_setting[] = {
-        {APP_UI_ITEM_EDIT, APP_UI_VIEW_TIME_EDIT, "TIME SET"},
-        {APP_UI_ITEM_EDIT, APP_UI_VIEW_ALARM_EDIT, "ALARM SET"},
-        {APP_UI_ITEM_TOGGLE, APP_UI_VIEW_BT_PAIR, "BT PAIR"},
-        {APP_UI_ITEM_EDIT, APP_UI_VIEW_BRIGHTNESS, "BRIGHTNESS"},
-        {APP_UI_ITEM_TOGGLE, APP_UI_VIEW_BT_MODE, "BT MODE"},
-        {APP_UI_ITEM_ACTION, APP_UI_VIEW_FACTORY, "FACTORY RST"},
+static const UiItem_t s_items_setting[] = {
+        {UI_ITEM_EDIT, UI_VIEW_TIME_EDIT, "TIME SET"},
+        {UI_ITEM_EDIT, UI_VIEW_ALARM_EDIT, "ALARM SET"},
+        {UI_ITEM_TOGGLE, UI_VIEW_BT_PAIR, "BT PAIR"},
+        {UI_ITEM_EDIT, UI_VIEW_BRIGHTNESS, "BRIGHTNESS"},
+        {UI_ITEM_TOGGLE, UI_VIEW_BT_MODE, "BT MODE"},
+        {UI_ITEM_ACTION, UI_VIEW_FACTORY, "FACTORY RST"},
 };
 
 /* 5.SYSTEM 的项表 */
-static const AppUiItem_t s_items_system[] = {
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_VBAT, "VBAT"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_FW_VER, "FW VER"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_BT_MAC, "BT MAC"},
-        {APP_UI_ITEM_INFO, APP_UI_VIEW_DEBUG, "DEBUG"},
+static const UiItem_t s_items_system[] = {
+        {UI_ITEM_INFO, UI_VIEW_VBAT, "VBAT"},
+        {UI_ITEM_INFO, UI_VIEW_FW_VER, "FW VER"},
+        {UI_ITEM_INFO, UI_VIEW_BT_MAC, "BT MAC"},
+        {UI_ITEM_INFO, UI_VIEW_DEBUG, "DEBUG"},
 };
 
 /* 二级菜单表 */
-static const AppUiSub_t s_subs[] = {
-        {"TIME", s_items_time, APP_UI_TBL_SIZE(s_items_time)},
-        {"SENSOR", s_items_sensor, APP_UI_TBL_SIZE(s_items_sensor)},
-        {"SPORT", s_items_sport, APP_UI_TBL_SIZE(s_items_sport)},
-        {"SETTINGS", s_items_setting, APP_UI_TBL_SIZE(s_items_setting)},
-        {"SYSTEM", s_items_system, APP_UI_TBL_SIZE(s_items_system)},
+static const UiSub_t s_subs[] = {
+        {"TIME", s_items_time, UI_TBL_SIZE(s_items_time)},
+        {"SENSOR", s_items_sensor, UI_TBL_SIZE(s_items_sensor)},
+        {"SPORT", s_items_sport, UI_TBL_SIZE(s_items_sport)},
+        {"SETTINGS", s_items_setting, UI_TBL_SIZE(s_items_setting)},
+        {"SYSTEM", s_items_system, UI_TBL_SIZE(s_items_system)},
 };
 
 /* 一级菜单表 */
-static const AppUiRoot_t s_roots[] = {
+static const UiRoot_t s_roots[] = {
         {"1.TIME", 0U},
         {"2.SENSOR", 1U},
         {"3.SPORT", 2U},
@@ -204,11 +204,11 @@ static void ui_root_list(uint8_t cur, uint8_t top)
         /* 行下标 */
         uint8_t i;
 
-        for (i = 0U; i < APP_UI_LIST_ROWS; i++)
+        for (i = 0U; i < UI_LIST_ROWS; i++)
         {
                 uint8_t idx = (uint8_t)(top + i);
 
-                if (idx >= APP_UI_ROOT_COUNT)
+                if (idx >= UI_ROOT_COUNT)
                 {
                         ui_line((uint8_t)i, "");
                 }
@@ -222,7 +222,7 @@ static void ui_root_list(uint8_t cur, uint8_t top)
 /**
  * @brief  画二级菜单列表
  */
-static void ui_sub_list(const AppUiSub_t* sub, uint8_t cur, uint8_t top)
+static void ui_sub_list(const UiSub_t* sub, uint8_t cur, uint8_t top)
 {
         /* 行文本缓冲 */
         char buf[40];
@@ -233,17 +233,17 @@ static void ui_sub_list(const AppUiSub_t* sub, uint8_t cur, uint8_t top)
                  (unsigned int)(cur + 1U), (unsigned int)sub->count);
         ui_line(0U, buf);
 
-        for (i = 0U; i < APP_UI_LIST_ROWS; i++)
+        for (i = 0U; i < UI_LIST_ROWS; i++)
         {
                 uint8_t idx = (uint8_t)(top + i);
 
                 if (idx >= sub->count)
                 {
-                        ui_line(APP_UI_LIST_ROW(i), "");
+                        ui_line(UI_LIST_ROW(i), "");
                 }
                 else
                 {
-                        ui_cursor_row(APP_UI_LIST_ROW(i), (idx == cur) ? ">" : " ", sub->items[idx].name);
+                        ui_cursor_row(UI_LIST_ROW(i), (idx == cur) ? ">" : " ", sub->items[idx].name);
                 }
         }
 }
@@ -251,80 +251,80 @@ static void ui_sub_list(const AppUiSub_t* sub, uint8_t cur, uint8_t top)
 /**
  * @brief  按当前层级 s_level 选对应绘制函数（一级/二级列表或具体页面）
  */
-void ui_view(const AppUiModel_t* m)
+void ui_view(const UiModel_t* m)
 {
         ui_clear_rows();
 
         switch (s_level)
         {
-                case APP_UI_LEVEL_ROOT:
+                case UI_LEVEL_ROOT:
                         ui_root_list(s_root_cur, s_list_top);
                         break;
 
-                case APP_UI_LEVEL_SUB:
+                case UI_LEVEL_SUB:
                         ui_sub_list(&s_subs[s_sub_idx], s_sub_cur, s_list_top);
                         break;
 
-                case APP_UI_LEVEL_ITEM:
+                case UI_LEVEL_ITEM:
                 default:
-                        switch ((AppUiView_t)s_subs[s_sub_idx].items[s_sub_cur].view)
+                        switch ((UiView_t)s_subs[s_sub_idx].items[s_sub_cur].view)
                         {
-                                case APP_UI_VIEW_TIME_NOW:
+                                case UI_VIEW_TIME_NOW:
                                         view_time_now(m);
                                         break;
-                                case APP_UI_VIEW_TIME_DATE:
+                                case UI_VIEW_TIME_DATE:
                                         view_time_date(m);
                                         break;
-                                case APP_UI_VIEW_STEP_STAT:
+                                case UI_VIEW_STEP_STAT:
                                         view_step_stat(m);
                                         break;
-                                case APP_UI_VIEW_ATTITUDE:
+                                case UI_VIEW_ATTITUDE:
                                         view_attitude(m);
                                         break;
-                                case APP_UI_VIEW_ACCEL:
+                                case UI_VIEW_ACCEL:
                                         view_accel(m);
                                         break;
-                                case APP_UI_VIEW_TEMP:
+                                case UI_VIEW_TEMP:
                                         view_temp(m);
                                         break;
-                                case APP_UI_VIEW_SPORT_STEPS:
+                                case UI_VIEW_SPORT_STEPS:
                                         view_sport_steps(m);
                                         break;
-                                case APP_UI_VIEW_SPORT_DIST:
+                                case UI_VIEW_SPORT_DIST:
                                         view_sport_dist(m);
                                         break;
-                                case APP_UI_VIEW_SPORT_KCAL:
+                                case UI_VIEW_SPORT_KCAL:
                                         view_sport_kcal(m);
                                         break;
-                                case APP_UI_VIEW_TIME_EDIT:
+                                case UI_VIEW_TIME_EDIT:
                                         view_time_edit();
                                         break;
-                                case APP_UI_VIEW_ALARM_EDIT:
+                                case UI_VIEW_ALARM_EDIT:
                                         view_alarm_edit();
                                         break;
-                                case APP_UI_VIEW_BT_PAIR:
+                                case UI_VIEW_BT_PAIR:
                                         view_bt_pair(m);
                                         break;
-                                case APP_UI_VIEW_BT_MODE:
+                                case UI_VIEW_BT_MODE:
                                         view_bt_mode(m);
                                         break;
-                                case APP_UI_VIEW_BRIGHTNESS:
+                                case UI_VIEW_BRIGHTNESS:
                                         view_brightness();
                                         break;
-                                case APP_UI_VIEW_FACTORY:
+                                case UI_VIEW_FACTORY:
                                         view_factory();
                                         break;
-                                case APP_UI_VIEW_VBAT:
+                                case UI_VIEW_VBAT:
                                         view_vbat();
                                         break;
-                                case APP_UI_VIEW_FW_VER:
+                                case UI_VIEW_FW_VER:
                                         view_fw_ver(m);
                                         break;
-                                case APP_UI_VIEW_BT_MAC:
+                                case UI_VIEW_BT_MAC:
                                         view_bt_mac();
                                         break;
 
-                                case APP_UI_VIEW_DEBUG:
+                                case UI_VIEW_DEBUG:
                                 default:
                                         view_debug(m);
                                         break;
@@ -339,12 +339,12 @@ void ui_view(const AppUiModel_t* m)
 static uint8_t ui_bright_value(uint8_t level)
 {
         /* 档位表：越靠后越亮 */
-        static const uint8_t tab[APP_UI_BRIGHT_LEVELS] = {0x2F, 0x6F, 0x9F, 0xCF};
+        static const uint8_t tab[UI_BRIGHT_LEVELS] = {0x2F, 0x6F, 0x9F, 0xCF};
 
         /* 如果越界，那么就赋为最大亮度 */
-        if (level >= APP_UI_BRIGHT_LEVELS)
+        if (level >= UI_BRIGHT_LEVELS)
         {
-                level = (uint8_t)(APP_UI_BRIGHT_LEVELS - 1U);
+                level = (uint8_t)(UI_BRIGHT_LEVELS - 1U);
         }
 
         return tab[level];
@@ -355,12 +355,12 @@ static uint8_t ui_bright_value(uint8_t level)
  */
 static uint8_t ui_debug_active(void)
 {
-        if (s_level != APP_UI_LEVEL_ITEM)
+        if (s_level != UI_LEVEL_ITEM)
         {
                 return 0U;
         }
 
-        return (s_subs[s_sub_idx].items[s_sub_cur].view == APP_UI_VIEW_DEBUG) ? 1U : 0U;
+        return (s_subs[s_sub_idx].items[s_sub_cur].view == UI_VIEW_DEBUG) ? 1U : 0U;
 }
 
 /**
@@ -368,10 +368,10 @@ static uint8_t ui_debug_active(void)
  */
 const char* ui_fault_kind_name(uint8_t kind)
 {
-        /* 下标就是 APP_FAULT_KIND_xxx */
+        /* 下标就是 FAULT_KIND_xxx */
         static const char* const names[] = {"NONE", "HARD", "MEM", "BUS", "USAGE", "INIT"};
 
-        if (kind >= APP_UI_TBL_SIZE(names))
+        if (kind >= UI_TBL_SIZE(names))
         {
                 return "?";
         }
@@ -383,7 +383,7 @@ const char* ui_fault_kind_name(uint8_t kind)
  * @brief  渲染入口
  * @param  m 一帧所需的全部数据
  */
-void app_ui_render(const AppUiModel_t* m)
+void ui_render(const UiModel_t* m)
 {
         uint32_t now = HAL_GetTick();
         /* 闹钟横幅文本 */
@@ -400,7 +400,7 @@ void app_ui_render(const AppUiModel_t* m)
                 ui_view(m);
         }
 
-        if ((BtApp_GetAlarmActive() != 0U) ||
+        if ((Bt_GetAlarmActive() != 0U) ||
             ((alarm_until != 0U) && ((int32_t)(now - alarm_until) < 0)))
         {
                 if ((m != NULL) && (m->alarm_set != 0U))
@@ -414,7 +414,7 @@ void app_ui_render(const AppUiModel_t* m)
                         snprintf(banner, sizeof(banner), "** ALARM **");
                 }
                 ui_line(7U, banner);
-                /* 出声交给 taskDisplay 里的 app_alarm_beep_tick()，渲染函数不再阻塞 */
+                /* 出声交给 taskDisplay 里的 alarm_beep_tick()，渲染函数不再阻塞 */
         }
         else
         {
@@ -423,7 +423,7 @@ void app_ui_render(const AppUiModel_t* m)
         }
         if (ui_debug_active() != 0U)
         {
-                if ((now - s_debug_swap_ms) >= APP_UI_DEBUG_SWAP_MS)
+                if ((now - s_debug_swap_ms) >= UI_DEBUG_SWAP_MS)
                 {
                         s_debug_swap_ms = now;
                         debug_sub     = (uint8_t)((debug_sub + 1U) % 7U);
@@ -462,7 +462,7 @@ static uint8_t ui_cursor_move(uint8_t cur, int32_t delta, uint8_t count)
  */
 static void ui_window_follow(uint8_t cur, uint8_t count)
 {
-        if (count <= APP_UI_LIST_ROWS)
+        if (count <= UI_LIST_ROWS)
         {
                 s_list_top = 0U;
                 return;
@@ -472,55 +472,55 @@ static void ui_window_follow(uint8_t cur, uint8_t count)
         {
                 s_list_top = cur;
         }
-        else if (cur >= (uint8_t)(s_list_top + APP_UI_LIST_ROWS))
+        else if (cur >= (uint8_t)(s_list_top + UI_LIST_ROWS))
         {
-                s_list_top = (uint8_t)(cur - APP_UI_LIST_ROWS + 1U);
+                s_list_top = (uint8_t)(cur - UI_LIST_ROWS + 1U);
         }
 }
 
 /**
  * @brief  进入某个项时的初始化：按项类型准备编辑缓冲 / 备份旧值
  */
-static void ui_item_begin(const AppUiItem_t* it)
+static void ui_item_begin(const UiItem_t* it)
 {
         s_item_cur = 0U;
 
-        if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_TIME_EDIT))
+        if ((it->kind == UI_ITEM_EDIT) && (it->view == UI_VIEW_TIME_EDIT))
         {
-                if (BtApp_GetTime(&time_edit) == 0U)
+                if (Bt_GetTime(&time_edit) == 0U)
                 {
                         memset(&time_edit, 0, sizeof(time_edit));
                         time_edit.mon = 1U;
                         time_edit.day = 1U;
                 }
         }
-        else if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_ALARM_EDIT))
+        else if ((it->kind == UI_ITEM_EDIT) && (it->view == UI_VIEW_ALARM_EDIT))
         {
                 /* 已有闹钟就从已有开始编辑，没有就取当前时间 */
-                if (BtApp_GetAlarm(&alarm_edit_hour, &alarm_edit_min) == 0U)
+                if (Bt_GetAlarm(&alarm_edit_hour, &alarm_edit_min) == 0U)
                 {
                         /* 当前时间快照 */
                         BtTime_t now_t;
 
-                        if (BtApp_GetTime(&now_t) != 0U)
+                        if (Bt_GetTime(&now_t) != 0U)
                         {
                                 alarm_edit_hour = now_t.hour;
                                 alarm_edit_min  = now_t.min;
                         }
                         else
                         {
-                                alarm_edit_hour = APP_UI_ALARM_DEF_HOUR;
-                                alarm_edit_min  = APP_UI_ALARM_DEF_MIN;
+                                alarm_edit_hour = UI_ALARM_DEF_HOUR;
+                                alarm_edit_min  = UI_ALARM_DEF_MIN;
                         }
                 }
         }
-        else if ((it->kind == APP_UI_ITEM_EDIT) && (it->view == APP_UI_VIEW_BRIGHTNESS))
+        else if ((it->kind == UI_ITEM_EDIT) && (it->view == UI_VIEW_BRIGHTNESS))
         {
                 s_item_cur     = s_bright_level;
                 s_bright_saved = s_bright_level;
         }
 
-        s_level = APP_UI_LEVEL_ITEM;
+        s_level = UI_LEVEL_ITEM;
 }
 
 /**
@@ -530,19 +530,19 @@ static void ui_time_field_set(uint8_t f, uint32_t v)
 {
         switch (f)
         {
-                case APP_UI_TF_YEAR:
+                case UI_TF_YEAR:
                         time_edit.year = (uint8_t)v;
                         break;
-                case APP_UI_TF_MON:
+                case UI_TF_MON:
                         time_edit.mon = (uint8_t)v;
                         break;
-                case APP_UI_TF_DAY:
+                case UI_TF_DAY:
                         time_edit.day = (uint8_t)v;
                         break;
-                case APP_UI_TF_HOUR:
+                case UI_TF_HOUR:
                         time_edit.hour = (uint8_t)v;
                         break;
-                case APP_UI_TF_MIN:
+                case UI_TF_MIN:
                         time_edit.min = (uint8_t)v;
                         break;
                 default:
@@ -557,15 +557,15 @@ static uint32_t ui_time_field_get(uint8_t f)
 {
         switch (f)
         {
-                case APP_UI_TF_YEAR:
+                case UI_TF_YEAR:
                         return (uint32_t)time_edit.year;
-                case APP_UI_TF_MON:
+                case UI_TF_MON:
                         return (uint32_t)time_edit.mon;
-                case APP_UI_TF_DAY:
+                case UI_TF_DAY:
                         return (uint32_t)time_edit.day;
-                case APP_UI_TF_HOUR:
+                case UI_TF_HOUR:
                         return (uint32_t)time_edit.hour;
-                case APP_UI_TF_MIN:
+                case UI_TF_MIN:
                         return (uint32_t)time_edit.min;
                 default:
                         return 0U;
@@ -614,14 +614,14 @@ static uint32_t ui_time_field_max(uint8_t f)
 {
         switch (f)
         {
-                case APP_UI_TF_YEAR:
+                case UI_TF_YEAR:
                         return 99U;
-                case APP_UI_TF_MON:
+                case UI_TF_MON:
                         return 12U;
-                case APP_UI_TF_DAY:
+                case UI_TF_DAY:
                         return (uint32_t)ui_days_in_month(2000U + (uint32_t)time_edit.year,
                                                           time_edit.mon);
-                case APP_UI_TF_HOUR:
+                case UI_TF_HOUR:
                         return 23U;
                 default:
                         return 59U;
@@ -635,7 +635,7 @@ static uint32_t ui_time_field_max(uint8_t f)
 static void ui_time_field_step(uint8_t f, int32_t delta)
 {
         uint32_t v  = ui_time_field_get(f);
-        uint32_t lo = (f == APP_UI_TF_YEAR) ? 0U : (((f == APP_UI_TF_MON) || (f == APP_UI_TF_DAY)) ? 1U : 0U);
+        uint32_t lo = (f == UI_TF_YEAR) ? 0U : (((f == UI_TF_MON) || (f == UI_TF_DAY)) ? 1U : 0U);
         uint32_t hi = ui_time_field_max(f);
         int32_t nv  = (int32_t)v + delta;
 
@@ -649,7 +649,7 @@ static void ui_time_field_step(uint8_t f, int32_t delta)
         }
         ui_time_field_set(f, (uint32_t)nv);
 
-        if ((f == APP_UI_TF_YEAR) || (f == APP_UI_TF_MON))
+        if ((f == UI_TF_YEAR) || (f == UI_TF_MON))
         {
                 uint8_t dmax = ui_days_in_month(2000U + (uint32_t)time_edit.year, time_edit.mon);
 
@@ -665,9 +665,9 @@ static void ui_time_field_step(uint8_t f, int32_t delta)
  */
 static void ui_do_factory_reset(void)
 {
-        app_steps_set(0U);
-        BtApp_SetUpload(1U);
-        s_bright_level = APP_UI_BRIGHT_DEFAULT;
+        steps_set(0U);
+        Bt_SetUpload(1U);
+        s_bright_level = UI_BRIGHT_DEFAULT;
         s_bright_dirty = 1U;
 }
 
@@ -676,39 +676,39 @@ static void ui_do_factory_reset(void)
  * @brief  信息/编辑页处理一次输入，返回状态机要执行的动作
  * @param  it  当前项（决定按下后的行为）
  * @param  msg 编码器增量 + 按键事件
- * @retval AppUiAction_t：none 继续停留 / back 回上一级 / 其它动作给调用者
+ * @retval UiAction_t：none 继续停留 / back 回上一级 / 其它动作给调用者
  */
-static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
+static UiAction_t ui_item_input(const UiItem_t* it, const MenuMsg* msg)
 {
-        if (it->kind == APP_UI_ITEM_INFO)
+        if (it->kind == UI_ITEM_INFO)
         {
                 if ((msg->button == BTN_SHORT) || (msg->button == BTN_LONG))
                 {
-                        s_level = APP_UI_LEVEL_SUB;
+                        s_level = UI_LEVEL_SUB;
                 }
-                return APP_UI_ACT_NONE;
+                return UI_ACT_NONE;
         }
 
-        if (it->kind == APP_UI_ITEM_TOGGLE)
+        if (it->kind == UI_ITEM_TOGGLE)
         {
-                if ((it->view == APP_UI_VIEW_BT_MODE) && (msg->button == BTN_SHORT))
+                if ((it->view == UI_VIEW_BT_MODE) && (msg->button == BTN_SHORT))
                 {
-                        BtApp_SetTextMode((uint8_t)((BtApp_GetTextMode() == 0U) ? 1U : 0U));
-                        return APP_UI_ACT_NONE;
+                        Bt_SetTextMode((uint8_t)((Bt_GetTextMode() == 0U) ? 1U : 0U));
+                        return UI_ACT_NONE;
                 }
 
                 if (msg->button == BTN_SHORT)
                 {
-                        return APP_UI_ACT_TOGGLE_UPLOAD;
+                        return UI_ACT_TOGGLE_UPLOAD;
                 }
                 if (msg->button == BTN_LONG)
                 {
-                        s_level = APP_UI_LEVEL_SUB;
+                        s_level = UI_LEVEL_SUB;
                 }
-                return APP_UI_ACT_NONE;
+                return UI_ACT_NONE;
         }
 
-        if (it->kind == APP_UI_ITEM_ACTION)
+        if (it->kind == UI_ITEM_ACTION)
         {
                 if (msg->delta != 0)
                 {
@@ -720,16 +720,16 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                         {
                                 ui_do_factory_reset();
                         }
-                        s_level = APP_UI_LEVEL_SUB;
+                        s_level = UI_LEVEL_SUB;
                 }
                 if (msg->button == BTN_LONG)
                 {
-                        s_level = APP_UI_LEVEL_SUB;
+                        s_level = UI_LEVEL_SUB;
                 }
-                return APP_UI_ACT_NONE;
+                return UI_ACT_NONE;
         }
 
-        if (it->view == APP_UI_VIEW_TIME_EDIT)
+        if (it->view == UI_VIEW_TIME_EDIT)
         {
                 if (msg->delta != 0)
                 {
@@ -737,13 +737,13 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                 }
                 if (msg->button == BTN_SHORT)
                 {
-                        if ((s_item_cur + 1U) >= APP_UI_TF_COUNT)
+                        if ((s_item_cur + 1U) >= UI_TF_COUNT)
                         {
                                 time_edit.sec      = 0U;
                                 time_edit.week     = 0U;
                                 time_edit.reserved = 0U;
-                                BtApp_SetTime(&time_edit);
-                                s_level = APP_UI_LEVEL_SUB;
+                                Bt_SetTime(&time_edit);
+                                s_level = UI_LEVEL_SUB;
                         }
                         else
                         {
@@ -752,17 +752,17 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                 }
                 if (msg->button == BTN_LONG)
                 {
-                        s_level = APP_UI_LEVEL_SUB;
+                        s_level = UI_LEVEL_SUB;
                 }
-                return APP_UI_ACT_NONE;
+                return UI_ACT_NONE;
         }
-        if (it->view == APP_UI_VIEW_ALARM_EDIT)
+        if (it->view == UI_VIEW_ALARM_EDIT)
         {
                 if (msg->delta != 0)
                 {
                         /* 时 0..23 / 分 0..59，转到底自动绕回，设起来更快 */
-                        int32_t hi = (s_item_cur == APP_UI_AF_HOUR) ? 23 : 59;
-                        int32_t v  = (s_item_cur == APP_UI_AF_HOUR) ? (int32_t)alarm_edit_hour
+                        int32_t hi = (s_item_cur == UI_AF_HOUR) ? 23 : 59;
+                        int32_t v  = (s_item_cur == UI_AF_HOUR) ? (int32_t)alarm_edit_hour
                                                                     : (int32_t)alarm_edit_min;
 
                         v += (int32_t)msg->delta;
@@ -775,7 +775,7 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                                 v = 0;
                         }
 
-                        if (s_item_cur == APP_UI_AF_HOUR)
+                        if (s_item_cur == UI_AF_HOUR)
                         {
                                 alarm_edit_hour = (uint8_t)v;
                         }
@@ -786,10 +786,10 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                 }
                 if (msg->button == BTN_SHORT)
                 {
-                        if ((s_item_cur + 1U) >= APP_UI_AF_COUNT)
+                        if ((s_item_cur + 1U) >= UI_AF_COUNT)
                         {
-                                BtApp_SetAlarm(alarm_edit_hour, alarm_edit_min);
-                                s_level = APP_UI_LEVEL_SUB; /* 提交后回 SETTINGS 列表 */
+                                Bt_SetAlarm(alarm_edit_hour, alarm_edit_min);
+                                s_level = UI_LEVEL_SUB; /* 提交后回 SETTINGS 列表 */
                         }
                         else
                         {
@@ -798,13 +798,13 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
                 }
                 if (msg->button == BTN_LONG)
                 {
-                        s_level = APP_UI_LEVEL_SUB; /* 长按放弃本次修改 */
+                        s_level = UI_LEVEL_SUB; /* 长按放弃本次修改 */
                 }
-                return APP_UI_ACT_NONE;
+                return UI_ACT_NONE;
         }
         if (msg->delta != 0)
         {
-                s_item_cur = ui_cursor_move(s_item_cur, (int32_t)msg->delta, APP_UI_BRIGHT_LEVELS);
+                s_item_cur = ui_cursor_move(s_item_cur, (int32_t)msg->delta, UI_BRIGHT_LEVELS);
                 if (s_bright_level != s_item_cur)
                 {
                         s_bright_level = s_item_cur;
@@ -815,16 +815,16 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
         {
                 s_bright_level = s_item_cur;
                 s_bright_dirty = 1U;
-                s_level        = APP_UI_LEVEL_SUB;
+                s_level        = UI_LEVEL_SUB;
         }
         if (msg->button == BTN_LONG)
         {
                 s_bright_level = s_bright_saved;
                 s_bright_dirty = 1U;
-                s_level        = APP_UI_LEVEL_SUB;
+                s_level        = UI_LEVEL_SUB;
         }
 
-        return APP_UI_ACT_NONE;
+        return UI_ACT_NONE;
 }
 
 
@@ -834,33 +834,33 @@ static AppUiAction_t ui_item_input(const AppUiItem_t* it, const MenuMsg* msg)
  * @param  msg 编码器增量 + 按键事件
  * @retval 需要执行的动作
  */
-AppUiAction_t app_ui_on_input(const MenuMsg* msg)
+UiAction_t ui_on_input(const MenuMsg* msg)
 {
         if (msg == NULL)
         {
-                return APP_UI_ACT_NONE;
+                return UI_ACT_NONE;
         }
 
         switch (s_level)
         {
-                case APP_UI_LEVEL_ROOT:
+                case UI_LEVEL_ROOT:
                         if (msg->delta != 0)
                         {
-                                s_root_cur = ui_cursor_move(s_root_cur, (int32_t)msg->delta, APP_UI_ROOT_COUNT);
-                                ui_window_follow(s_root_cur, APP_UI_ROOT_COUNT);
+                                s_root_cur = ui_cursor_move(s_root_cur, (int32_t)msg->delta, UI_ROOT_COUNT);
+                                ui_window_follow(s_root_cur, UI_ROOT_COUNT);
                         }
                         if (msg->button == BTN_SHORT)
                         {
                                 s_sub_idx  = s_roots[s_root_cur].sub;
                                 s_sub_cur  = 0U;
                                 s_list_top = 0U;
-                                s_level    = APP_UI_LEVEL_SUB;
+                                s_level    = UI_LEVEL_SUB;
                         }
                         break;
 
-                case APP_UI_LEVEL_SUB:
+                case UI_LEVEL_SUB:
                 {
-                        const AppUiSub_t* sub = &s_subs[s_sub_idx];
+                        const UiSub_t* sub = &s_subs[s_sub_idx];
 
                         if (msg->delta != 0)
                         {
@@ -873,27 +873,27 @@ AppUiAction_t app_ui_on_input(const MenuMsg* msg)
                         }
                         if (msg->button == BTN_LONG)
                         {
-                                s_level    = APP_UI_LEVEL_ROOT;
+                                s_level    = UI_LEVEL_ROOT;
                                 s_list_top = 0U;
                         }
                         break;
                 }
 
-                case APP_UI_LEVEL_ITEM:
+                case UI_LEVEL_ITEM:
                 default:
                         return ui_item_input(&s_subs[s_sub_idx].items[s_sub_cur], msg);
         }
 
-        return APP_UI_ACT_NONE;
+        return UI_ACT_NONE;
 }
 
 
 /**
  * @brief  UI 初始化：层级/光标/亮度回默认并强制重画
  */
-void app_ui_init(void)
+void ui_init(void)
 {
-        s_level           = APP_UI_LEVEL_ROOT;
+        s_level           = UI_LEVEL_ROOT;
         s_root_cur        = 0U;
         s_sub_idx         = 0U;
         s_sub_cur         = 0U;

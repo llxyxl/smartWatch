@@ -252,8 +252,8 @@ void MX_FREERTOS_Init(void) {
   swTimerHousekeepingHandle = osTimerNew(swTimerHousekeeping_callback, osTimerPeriodic, NULL, &swTimerHousekeeping_attributes);
 
   /* USER CODE BEGIN RTOS_TIMERS */
-        osTimerStart(swTimerBtUploadHandle, APP_TICK_PERIOD_MS);
-        osTimerStart(swTimerHousekeepingHandle, APP_HOUSEKEEPING_MS);
+        osTimerStart(swTimerBtUploadHandle, TICK_PERIOD_MS);
+        osTimerStart(swTimerHousekeepingHandle, HOUSEKEEPING_MS);
   /* start timers, add new ones, ... */
   /* USER CODE END RTOS_TIMERS */
 
@@ -363,7 +363,7 @@ void vtask_Sensor(void *argument)
                         MPU6050_ReadAll(&data);
                         bsp_i2c_unlock();
 
-                        if (app_steps_update(&data, (uint32_t)HAL_GetTick()) != 0U)
+                        if (steps_update(&data, (uint32_t)HAL_GetTick()) != 0U)
                         {
                                 osEventFlagsSet(evtSystemFlagsHandle, EVT_DISPLAY_DIRTY);
                         }
@@ -420,7 +420,7 @@ void vtask_BtTx(void *argument)
                   {
                           osEventFlagsClear(evtSystemFlagsHandle, EVT_UPLOAD_TICK);
 
-                          BtApp_OnUploadTick();
+                          Bt_OnUploadTick();
                   }
 
                   for (n = 0U; n < 4U; n++)
@@ -453,8 +453,8 @@ void vtask_Menu(void *argument)
                 /* 等待20ms，如果有输入，不等直接执行下面 */
                 ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
 
-                msg.delta    = app_input_encoder_delta();
-                msg.button   = app_input_button_scan();
+                msg.delta    = input_encoder_delta();
+                msg.button   = input_button_scan();
                 msg.reserved = 0U;
 
                 if ((msg.delta != 0) || (msg.button != BTN_NONE))
@@ -479,7 +479,7 @@ void vtask_Display(void *argument)
   /* USER CODE BEGIN vtask_Display */
   /* Infinite loop */
         /* 传给 UI 的一帧数据模型 */
-        AppUiModel_t model;
+        UiModel_t model;
         /* 传感器快照 */
         MPU6050_Data sensor;
         /* 本次要处理/丢弃的菜单消息 */
@@ -494,7 +494,7 @@ void vtask_Display(void *argument)
         /* 时间快照，年月日等 */
         BtTime_t time_keep;
         /* 计步快照 */
-        AppStepsInfo_t steps_info;
+        StepsInfo_t steps_all_info;
 
         for (;;)
         {
@@ -517,7 +517,7 @@ void vtask_Display(void *argument)
                 {
                         osEventFlagsClear(evtSystemFlagsHandle, EVT_ALARM_HIT);
                         power_screen_wake(); /* 闹钟把黑掉的屏点亮 */
-                        app_alarm_banner();
+                        alarm_banner();
                 }
                 /* 熄屏计时 */
                 power_tick();
@@ -525,9 +525,9 @@ void vtask_Display(void *argument)
                 while (osMessageQueueGet(queueMenuMsgHandle, &msg, NULL, 0U) == osOK)
                 {
                         /* 闹钟响铃期间：任何一次按键/转动都先停铃（这一分钟内不再响） */
-                        if (app_alarm_GetAlarmActive() != 0U)
+                        if (alarm_GetAlarmActive() != 0U)
                         {
-                                app_alarm_stop();
+                                alarm_stop();
                         }
 
                         /* 刚被叫醒：这一条输入只负责点亮而不执行输入 */
@@ -536,15 +536,15 @@ void vtask_Display(void *argument)
                                 continue;
                         }
 
-                        if (app_ui_on_input(&msg) == APP_UI_ACT_TOGGLE_UPLOAD)
+                        if (ui_on_input(&msg) == UI_ACT_TOGGLE_UPLOAD)
                         {
-                                BtApp_SetUpload((uint8_t)((BtApp_GetUpload() == 0U) ? 1U : 0U));
+                                Bt_SetUpload((uint8_t)((Bt_GetUpload() == 0U) ? 1U : 0U));
                         }
                 }
                 /* 闹钟振铃节拍：响一下停一下 */
-                app_alarm_beep_tick((uint32_t)HAL_GetTick());
+                alarm_beep_tick((uint32_t)HAL_GetTick());
 
-                time_valid = BtApp_GetTime(&time_keep);
+                time_valid = Bt_GetTime(&time_keep);
                 if (xQueuePeek(queueSensorDataHandle, &sensor, 0) == pdTRUE)
                 {
                         sensor_valid = 1U;
@@ -554,23 +554,23 @@ void vtask_Display(void *argument)
                 model.time_valid   = time_valid;
                 model.sensor       = &sensor;
                 model.sensor_valid = sensor_valid;
-                model.steps        = app_steps_get();
-                model.still        = app_steps_is_still();
-                model.upload_on    = BtApp_GetUpload();
-                model.link_ok      = BtApp_LinkOk((uint32_t)HAL_GetTick());
-                model.alarm_set    = BtApp_GetAlarm(&model.alarm_hour, &model.alarm_min);
+                model.steps        = steps_get();
+                model.still        = steps_is_still();
+                model.upload_on    = Bt_GetUpload();
+                model.link_ok      = Bt_LinkOk((uint32_t)HAL_GetTick());
+                model.alarm_set    = Bt_GetAlarm(&model.alarm_hour, &model.alarm_min);
                 model.uptime_s     = (uint32_t)HAL_GetTick() / 1000U;
                 model.stats        = Monitor_GetStats();
 
-                app_steps_info(&steps_info);
-                model.steps_info = &steps_info;
+                steps_info(&steps_all_info);
+                model.steps_info = &steps_all_info;
 
                 if (bsp_i2c_lock(100U) != 0U)
                 {
                         power_panel_sync(); /* 熄屏发 0xAE / 点亮发 0xAF */
                         if (power_state() != POWER_SCREEN_OFF)
                         {
-                                app_ui_render(&model);
+                                ui_render(&model);
                         }
                         bsp_i2c_unlock();
                 }
@@ -599,7 +599,7 @@ void vtask_Monitor(void *argument)
                 osEventFlagsWait(evtSystemFlagsHandle, EVT_HOUSEKEEPING,
                                  osFlagsWaitAny, pdMS_TO_TICKS(1500));
                 osEventFlagsClear(evtSystemFlagsHandle, EVT_HOUSEKEEPING);
-                if (BtApp_OnHousekeeping() != 0U)
+                if (Bt_OnHousekeeping() != 0U)
                 {
                         osEventFlagsSet(evtSystemFlagsHandle, EVT_ALARM_HIT);
                 }
